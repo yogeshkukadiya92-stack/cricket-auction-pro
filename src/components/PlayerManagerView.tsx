@@ -36,6 +36,7 @@ import {
   Copy,
   Users,
   Share2,
+  Phone,
 } from 'lucide-react';
 
 interface PlayerManagerViewProps {
@@ -190,7 +191,10 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
   };
 
   const filteredPlayers = useMemo(() => players.filter((p) => {
-    const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
+    const query = searchTerm.trim().toLowerCase();
+    const mobileQuery = query.replace(/\D/g, '');
+    const matchesSearch = p.name.toLowerCase().includes(query)
+      || (!!mobileQuery && (p.mobile || '').replace(/\D/g, '').includes(mobileQuery));
     const matchesRole = roleFilter === 'ALL' || p.role === roleFilter;
     const matchesStatus = statusFilter === 'ALL' || p.status === statusFilter;
     return matchesSearch && matchesRole && matchesStatus;
@@ -230,7 +234,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       <div className="space-y-2.5">
         <label className="relative block max-w-md"><span className="sr-only">Search players</span>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input type="search" placeholder="Search by name" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
+          <input type="search" placeholder="Search by name or mobile number" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
         </label>
         <div className="flex gap-1.5 overflow-x-auto cap-scroll-hide pb-1">
           {([['ALL', 'All', players.length], ['AVAILABLE', 'Waiting', players.filter(p => p.status === 'AVAILABLE').length], ['SOLD', 'Sold', players.filter(p => p.status === 'SOLD').length], ['UNSOLD', 'Unsold', players.filter(p => p.status === 'UNSOLD').length]] as const).map(([value, label, count]) => <button key={value} onClick={() => setStatusFilter(value)} aria-pressed={statusFilter === value} className={`btn min-h-9 px-3 shrink-0 ${statusFilter === value ? 'bg-white text-black' : 'btn-ghost'}`}>{label} <span className="opacity-60">{count}</span></button>)}
@@ -257,6 +261,10 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
               </div>
               <div className="p-3 flex-1 flex flex-col">
                 <h2 className="font-display text-2xl font-extrabold leading-tight text-white truncate">{player.name}</h2>
+                <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
+                  <Phone aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                  <span className="select-text break-all">{player.mobile?.trim() || 'No mobile number'}</span>
+                </p>
                 <p className="mt-1 text-xs font-semibold text-slate-400 truncate">{roleNames[player.role] || player.role}{player.status === 'SOLD' && soldTeam ? ` · ${soldTeam.shortCode || soldTeam.name}` : ''}</p>
                 <div className="mt-2 flex items-center justify-between gap-1">
                   <span className="score text-xl text-white truncate">{formatPrice(player.status === 'SOLD' ? player.soldPrice || 0 : player.basePrice)}</span>
