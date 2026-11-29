@@ -18,15 +18,17 @@ export const PlayerAuthScreen: React.FC<PlayerAuthScreenProps> = ({ onSignedIn, 
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const cardRef = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
 
   const digits = mobile.replace(/\D/g, '').slice(-10);
   const mobileValid = /^[6-9]\d{9}$/.test(digits);
 
   const run = async (task: () => Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true); setError('');
     try { await task(); } catch (err) { setError(err instanceof PlayerApiError ? err.message : 'Something went wrong.'); }
-    finally { setBusy(false); }
+    finally { pending.current = false; setBusy(false); }
   };
 
   const submitMobile = (e: React.FormEvent) => {
@@ -52,16 +54,6 @@ export const PlayerAuthScreen: React.FC<PlayerAuthScreenProps> = ({ onSignedIn, 
     });
   };
 
-  // Subtle 3D tilt that follows the pointer (desktop / tablets with a mouse).
-  const tilt = (e: React.PointerEvent) => {
-    if (e.pointerType !== 'mouse' || !cardRef.current) return;
-    const r = cardRef.current.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width - 0.5;
-    const y = (e.clientY - r.top) / r.height - 0.5;
-    cardRef.current.style.transform = `rotateX(${(-y * 6).toFixed(2)}deg) rotateY(${(x * 8).toFixed(2)}deg)`;
-  };
-  const resetTilt = () => { if (cardRef.current) cardRef.current.style.transform = ''; };
-
   const goBack = () => {
     setError('');
     if (step === 'MOBILE') onBack(); else setStep('MOBILE');
@@ -72,26 +64,21 @@ export const PlayerAuthScreen: React.FC<PlayerAuthScreenProps> = ({ onSignedIn, 
   return (
     <main className="relative min-h-screen overflow-hidden bg-obsidian-950 text-white flex flex-col">
       <div aria-hidden className="pointer-events-none absolute inset-0">
-        <div className="absolute -top-32 -left-24 w-[28rem] h-[28rem] rounded-full bg-gold-500/20 blur-3xl animate-beam" />
-        <div className="absolute top-1/3 -right-32 w-[26rem] h-[26rem] rounded-full bg-electric-cyan/15 blur-3xl animate-beam [animation-delay:-3s]" />
-        <div className="absolute -bottom-40 left-1/4 w-[30rem] h-[30rem] rounded-full bg-electric-purple/15 blur-3xl animate-beam [animation-delay:-6s]" />
+        <div className="absolute -top-32 -left-24 w-[28rem] h-[28rem] rounded-full bg-gold-500/20 blur-3xl" />
+        <div className="absolute top-1/3 -right-32 w-[26rem] h-[26rem] rounded-full bg-electric-cyan/15 blur-3xl" />
+        <div className="absolute -bottom-40 left-1/4 w-[30rem] h-[30rem] rounded-full bg-electric-purple/15 blur-3xl" />
       </div>
 
       <header className="relative z-10 px-5 pt-5">
-        <button id="player-auth-back" type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-full bg-white/5 border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 active:scale-95 transition">
+        <button id="player-auth-back" type="button" disabled={busy} onClick={goBack} className="inline-flex items-center gap-2 rounded-full bg-white/5 border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 active:scale-95 transition">
           <ArrowLeft className="w-4 h-4" /> Back
         </button>
       </header>
 
-      <section className="relative z-10 flex-1 grid place-items-center px-5 py-8 perspective-1000">
-        <div
-          ref={cardRef}
-          onPointerMove={tilt}
-          onPointerLeave={resetTilt}
-          className="w-full max-w-md preserve-3d transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
-        >
+      <section className="relative z-10 flex-1 grid place-items-center px-5 py-8">
+        <div className="w-full max-w-md">
           <div className="text-center mb-8">
-            <div className="mx-auto mb-5 w-20 h-20 rounded-3xl bg-gold-500 grid place-items-center text-4xl shadow-glow-gold animate-float">🏏</div>
+            <div className="mx-auto mb-5 w-20 h-20 rounded-3xl bg-gold-500 grid place-items-center text-4xl shadow-glow-gold">🏏</div>
             <h1 className="font-display text-3xl font-black tracking-tight bg-gradient-to-r from-gold-400 via-amber-200 to-white bg-clip-text text-transparent">
               Player Login
             </h1>
@@ -107,11 +94,11 @@ export const PlayerAuthScreen: React.FC<PlayerAuthScreenProps> = ({ onSignedIn, 
                   <span className="absolute left-11 top-1/2 -translate-y-1/2 text-slate-400 font-semibold">+91</span>
                   <input
                     id="player-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" autoFocus
-                    value={mobile} onChange={e => setMobile(e.target.value.replace(/[^\d\s+]/g, '').slice(0, 14))}
+                    readOnly={busy} aria-describedby="player-mobile-hint" value={mobile} onChange={e => setMobile(e.target.value.replace(/[^\d\s+]/g, '').slice(0, 14))}
                     placeholder="98765 43210" className={`${inputClass} pl-[5.25rem] tracking-wider`}
                   />
                 </div>
-                <p className="text-xs text-slate-500">Use the same number you entered on the tournament registration form.</p>
+                <p id="player-mobile-hint" className="text-xs text-slate-400">Use the same number you entered on the tournament registration form.</p>
                 <SubmitButton id="player-continue" busy={busy} disabled={!mobileValid}>Continue</SubmitButton>
               </form>
             )}
@@ -123,7 +110,7 @@ export const PlayerAuthScreen: React.FC<PlayerAuthScreenProps> = ({ onSignedIn, 
                     <div className="caption text-[11px] text-slate-400 font-bold">Mobile</div>
                     <div className="font-semibold tracking-wider">+91 {digits.slice(0, 5)} {digits.slice(5)}</div>
                   </div>
-                  <button type="button" onClick={goBack} className="text-xs font-bold text-gold-400">Change</button>
+                  <button type="button" disabled={busy} onClick={goBack} className="text-xs font-bold text-gold-400">Change</button>
                 </div>
 
                 {step === 'SETUP' && (
@@ -156,7 +143,7 @@ export const PlayerAuthScreen: React.FC<PlayerAuthScreenProps> = ({ onSignedIn, 
                     ? 'This player account has been blocked. Please contact your tournament organizer.'
                     : <>We couldn't find any tournament registration for <b className="text-white">+91 {digits}</b>. Register through your tournament's link first, then sign in here.</>}
                 </p>
-                <button type="button" onClick={goBack} className="w-full rounded-2xl border border-white/10 bg-white/5 py-3.5 font-bold active:scale-[0.98] transition">Try another number</button>
+                <button type="button" disabled={busy} onClick={goBack} className="w-full rounded-2xl border border-white/10 bg-white/5 py-3.5 font-bold active:scale-[0.98] transition">Try another number</button>
               </div>
             )}
 
@@ -175,7 +162,7 @@ const SubmitButton: React.FC<{ id: string; busy: boolean; disabled?: boolean; ch
   >
     <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/40 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
     <span className="relative inline-flex items-center justify-center gap-2">
-      {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <>{children}<ArrowRight className="w-5 h-5" /></>}
+      {busy ? <><Loader2 aria-hidden className="w-5 h-5 animate-spin" /> Please wait…</> : <>{children}<ArrowRight className="w-5 h-5" /></>}
     </span>
   </button>
 );
@@ -191,7 +178,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({ id, label, value, onChang
     <div className="relative">
       <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gold-400" />
       <input id={id} type={show ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} autoComplete={autoComplete} maxLength={128} className={className} />
-      <button type="button" onClick={onToggle} aria-label={show ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400">
+      <button type="button" onClick={onToggle} aria-label={show ? 'Hide password' : 'Show password'} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-slate-400">
         {show ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
       </button>
     </div>

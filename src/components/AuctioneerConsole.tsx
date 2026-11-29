@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, Gavel, Keyboard, ListOrdered, Search, Shield, Shuffle, Sparkles, Undo2, Users, X, Zap } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
 import { AuctionRules, Player, Team } from '../types';
@@ -45,6 +45,14 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   const [queueOpen, setQueueOpen] = useState(false);
   const [roundOpen, setRoundOpen] = useState(false);
 
+  const roundDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!roundOpen) return;
+    const dialog = roundDialog.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [roundOpen]);
+
   const [saleId, setSaleId] = useState('');
   const soldPlayers = allPlayers.filter(player => player.status === 'SOLD');
   const selectedSale = soldPlayers.find(player => player.id === saleId);
@@ -67,11 +75,14 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   const hasBid = currentBid > 0 && !!leadingTeam;
   const locked = busy || !!isSold || !!isUnsold;
 
-  const budgetRules = withSlotReserve(rules, currentPlayer?.basePrice);
-  const highestMax = allTeams.reduce((max, team) => { const b = getBidBudget(team, allPlayers, budgetRules); return b.squadComplete ? max : Math.max(max, b.maxBid); }, 0);
+  const budgetRules = useMemo(() => withSlotReserve(rules, currentPlayer?.basePrice), [rules, currentPlayer?.basePrice]);
+  const budgets = useMemo(() => new Map(allTeams.map(team =>
+    [team.id, getBidBudget(team, allPlayers, budgetRules)] as const
+  )), [allTeams, allPlayers, budgetRules]);
+  const highestMax = allTeams.reduce((max, team) => { const b = budgets.get(team.id)!; return b.squadComplete ? max : Math.max(max, b.maxBid); }, 0);
   const maxReached = !!currentPlayer && currentBid > 0 && nextBid > highestMax;
   const blockReason = (team: Team) => {
-    const budget = getBidBudget(team, allPlayers, budgetRules);
+    const budget = budgets.get(team.id)!;
     if (leadingTeam?.id === team.id) return 'Leading';
     if (budget.squadComplete) return 'Squad full';
     if (nextBid > budget.maxBid) return 'Over limit';
@@ -86,7 +97,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
       return;
     }
     const reason = blockReason(team);
-    if (reason === 'Over limit') { ask({ title: 'Maximum bid reached', body: `${team.name} has reached its maximum bid of ${price(getBidBudget(team, allPlayers, budgetRules).maxBid)}. No more bids can be placed for this team.`, confirmLabel: 'OK' }); return; }
+    if (reason === 'Over limit') { ask({ title: 'Maximum bid reached', body: `${team.name} has reached its maximum bid of ${price(budgets.get(team.id)!.maxBid)}. No more bids can be placed for this team.`, confirmLabel: 'OK' }); return; }
     if (reason) return;
     sounds.playBidSound();
     onPlaceBid(team, nextBid);
@@ -177,7 +188,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         {/* Team tiles: one tap places the bid */}
         <section aria-label="Tap a team to bid" className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
           {allTeams.map((team, index) => {
-            const budget = getBidBudget(team, allPlayers, budgetRules);
+            const budget = budgets.get(team.id)!;
             const reason = blockReason(team);
             const leading = reason === 'Leading';
             return <button key={team.id} onClick={() => bid(team)} disabled={locked || (!!reason && reason !== 'Over limit')} aria-label={`Bid ${price(nextBid)} for ${team.name}`}
@@ -226,15 +237,20 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
       </div>}
 
       {queueOpen && <PlayerQueue players={available} current={currentPlayer} price={price} onClose={() => setQueueOpen(false)} onPick={(player) => { setQueueOpen(false); onSelectPlayer(player); }} onRandom={() => { setQueueOpen(false); onRandomDraw(); }} />}
-      {roundOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-obsidian-950/85 backdrop-blur-sm p-4" onClick={() => setRoundOpen(false)}>
-        <div role="dialog" aria-modal="true" aria-labelledby="round-title" onClick={(e) => e.stopPropagation()} className="cap-rise w-full max-w-sm panel bg-obsidian-850 p-5">
+      {roundOpen && <dialog ref={roundDialog} aria-labelledby="round-title" onCancel={() => setRoundOpen(false)}
+        onClick={event => { if (event.target === event.currentTarget) setRoundOpen(false); }}
+        className="m-auto w-full max-w-sm bg-transparent p-4 backdrop:bg-obsidian-950/85">
+        <div className="cap-rise w-full max-w-sm panel bg-obsidian-850 p-5">
+          <div className="flex items-center justify-between gap-2">
           <h2 id="round-title" className="font-display text-3xl font-extrabold text-white">Unsold round</h2>
+          <button type="button" autoFocus onClick={() => setRoundOpen(false)} aria-label="Close unsold round" className="btn-icon min-h-11 min-w-11"><X className="w-5 h-5" /></button>
+          </div>
           <p className="mt-1 text-sm text-slate-300">{unsoldCount} {unsoldCount === 1 ? 'player returns' : 'players return'}. Choose a base price cut.</p>
-          <div className="mt-4 grid grid-cols-4 gap-2">
+          <div className="mt-4 grid grid-cols-2 gap-2">
             {[0, 10, 25, 50].map((percent) => <button key={percent} onClick={() => { setRoundOpen(false); onLaunchAcceleratedRound?.(percent); }} className="btn btn-ghost min-h-14 text-base">{percent === 0 ? 'Keep base price' : `−${percent}%`}</button>)}
           </div>
         </div>
-      </div>}
+      </dialog>}
     </div>
   );
 };

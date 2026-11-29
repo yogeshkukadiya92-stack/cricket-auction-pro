@@ -62,6 +62,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Vite fingerprints these assets. Reuse the cached build without a network request.
+  if (/^\/assets\/[^/]+-[\w-]{8,}\.(?:js|css)$/.test(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(event.request);
+      if (cached) return cached;
+      const response = await fetch(event.request);
+      if (response.ok && response.type === 'basic') {
+        await cache.put(event.request, response.clone()).catch(() => {});
+      }
+      return response;
+    })());
+    return;
+  }
+
   // 3. Static assets (JS, CSS, fonts, SVG): Stale-While-Revalidate
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
