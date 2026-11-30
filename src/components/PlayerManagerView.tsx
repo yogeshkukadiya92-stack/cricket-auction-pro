@@ -38,6 +38,7 @@ import {
   Users,
   Share2,
   Phone,
+  MapPin,
 } from 'lucide-react';
 
 interface PlayerManagerViewProps {
@@ -59,6 +60,9 @@ interface PlayerManagerViewProps {
 
 const roleNames: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
+// Village comes from a sign-up field labelled like "Gam"/"Village"/"ગામ", else the player's city.
+const villageFieldPattern = /^(gam|gaam|village|ગામ)/i;
+
 export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
   teams, onSaveScore,
   onOpenBulkUpload,
@@ -74,6 +78,8 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
   onNavigateToFormBuilder,
   onVerifyPayment,
 }) => {
+  const villageFieldId = customFields.find(field => villageFieldPattern.test(field.label.trim()))?.id;
+  const villageOf = (player: Player) => String((villageFieldId && player.customData?.[villageFieldId]) || player.city || '').trim();
   const [deletingPlayer, setDeletingPlayer] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const removePlayer = async (id: string) => {
@@ -266,6 +272,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
                   <Phone aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                   <span className="select-text break-all">{player.mobile?.trim() || 'No mobile number'}</span>
+                  {villageOf(player) && <><span aria-hidden="true" className="text-slate-500">·</span><MapPin aria-hidden="true" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{villageOf(player)}</span></>}
                 </p>
                 <p className="mt-1 text-xs font-semibold text-slate-400 truncate">{roleNames[player.role] || player.role}{player.status === 'SOLD' && soldTeam ? ` · ${soldTeam.shortCode || soldTeam.name}` : ''}</p>
                 <div className="mt-2 flex items-center justify-between gap-1">
