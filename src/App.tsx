@@ -1081,6 +1081,18 @@ function AppContent() {
         {viewMode === 'PLAYERS' && (
           <PlayerManagerView
             teams={activeTeams}
+            onSaveScore={async (id, score) => {
+              await dbService.flushSync();
+              const response = await fetch(`/api/tournaments/${encodeURIComponent(tournament.id)}/players/${encodeURIComponent(id)}/batting-score`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(score),
+              });
+              if (!response.ok) throw new Error((await response.json()).error || 'Could not save score');
+              const update = (p: Player) => p.tournamentId === tournament.id && p.id === id ? { ...p, battingScore: score } : p;
+              setPlayers(prev => {
+                serverPlayers.current = JSON.stringify(JSON.parse(serverPlayers.current || '[]').map(update));
+                return prev.map(update);
+              });
+            }}
             onCorrect={handlePlayerCorrection}
             customFields={tournament.customFields}
             currency={rules.currency}

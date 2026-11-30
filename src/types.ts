@@ -33,7 +33,15 @@ export interface PlayerStats {
   bestBowling?: string;
 }
 
+export interface BattingScore {
+  matches: number;
+  runs: number;
+  average: number | null;
+  strikeRate: number | null;
+}
+
 export interface Player {
+  battingScore?: BattingScore;
   id: string;
   tournamentId?: string;
   name: string;

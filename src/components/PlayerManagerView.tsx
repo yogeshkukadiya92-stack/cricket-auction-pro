@@ -1,4 +1,5 @@
 import { ask, copyText, Empty, Menu, notify, PageHead, publicLink } from '../ui/kit';
+import { BattingScoreEditor } from './BattingScoreEditor';
 import { PlayerRecycleBin } from './PlayerRecycleBin';
 import { PlayerAuctionHistory } from './PlayerAuctionHistory';
 import { PlayerCorrections } from './PlayerCorrections';
@@ -40,6 +41,7 @@ import {
 } from 'lucide-react';
 
 interface PlayerManagerViewProps {
+  onSaveScore: (id: string, score: import('../types').BattingScore) => Promise<void>;
   teams: import('../types').Team[];
   onCorrect: (action: string, playerId: string, teamId?: string, amount?: number) => Promise<void>;
   customFields?: import('../types').CustomFormField[];
@@ -58,7 +60,7 @@ interface PlayerManagerViewProps {
 const roleNames: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
 export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
-  teams,
+  teams, onSaveScore,
   onOpenBulkUpload,
   onCorrect,
   customFields = [],
@@ -274,6 +276,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                     <button disabled={!!deletingPlayer} onClick={() => void removePlayer(player.id)} aria-label={`Move ${player.name} to recycle bin`} title="Move to recycle bin" className="btn-icon w-8 h-8 hover:text-red-300"><Trash2 className="w-4 h-4" /></button>
                   </span>
                 </div>
+                <BattingScoreEditor player={player} onSave={onSaveScore} />
                 {player.paymentStatus && player.paymentStatus !== 'EXEMPT' && player.paymentStatus !== 'VERIFIED' && !player.paymentScreenshotUrl && <p className="mt-1 caption text-[11px] font-bold text-amber-300">Fee pending</p>}
                 {detailPlayerId === player.id && <div className="cap-rise mt-2 pt-2 border-t border-white/10 space-y-1 text-xs break-words">
                   {[['Mobile', player.mobile], ['Email', player.email], ['City', player.city], ['Batting', player.battingStyle], ['Bowling', player.bowlingStyle], ['Matches', player.stats.matches], ['Runs', player.stats.runs], ['Wickets', player.stats.wickets], ['Strike rate', player.stats.strikeRate], ['Base price', formatPrice(player.basePrice)], ['UTR', player.paymentUtr]].filter(([, value]) => value !== undefined && value !== '').map(([label, value]) => <p key={String(label)} className="flex justify-between gap-2"><span className="text-slate-400">{label}</span><span className="font-semibold text-white text-right">{String(value)}</span></p>)}

@@ -207,6 +207,16 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
           <div className="col-span-2 sm:col-span-1"><Tile label="Spent" value={formatPrice(soldPlayers.reduce((acc, p) => acc + (p.soldPrice || 0), 0))} onClick={() => openDetails('Total Purse Spent')} active={detailFilter === 'Total Purse Spent'} /></div>
         </div>
 
+        <details className="tile p-4">
+          <summary className="cursor-pointer font-bold">Tournament batting scoreboard</summary>
+          {players.some(p => p.battingScore) ? <div className="overflow-x-auto"><table className="mt-3 w-full text-right text-sm">
+            <thead><tr><th className="text-left">Player</th><th>Matches</th><th>Runs</th><th>Avg</th><th>SR</th></tr></thead>
+            <tbody>{players.filter(p => p.battingScore).sort((a,b) => b.battingScore!.runs - a.battingScore!.runs).map(p =>
+              <tr key={p.id} className="border-t border-white/10"><th className="py-2 text-left">{p.name}</th><td>{p.battingScore!.matches}</td><td>{p.battingScore!.runs}</td><td>{p.battingScore!.average ?? '—'}</td><td>{p.battingScore!.strikeRate ?? '—'}</td></tr>
+            )}</tbody>
+          </table></div> : <p className="mt-2 text-sm text-slate-400">No tournament scores yet.</p>}
+        </details>
+
         {detailFilter && (
           <section ref={detailRef} className="scroll-mt-24 p-4 sm:p-6 bg-slate-900/60 border border-slate-800 rounded-3xl">
             <div className="flex justify-between items-center gap-3 mb-4">

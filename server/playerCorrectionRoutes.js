@@ -5,6 +5,20 @@ import { approveRegistration } from '../shared/playerApproval.js';
 import { compressRecordImages } from './imageCompression.js';
 
 export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns }) {
+app.put('/api/tournaments/:id/players/:playerId/batting-score', requireUser, async (req, res) => {
+  const { id, playerId } = req.params;
+  if (!await owns(id, req.user.id)) return res.status(404).json({ error: 'Tournament not found' });
+  const { matches, runs, average, strikeRate } = req.body || {};
+  if (![matches, runs].every(n => Number.isSafeInteger(n) && n >= 0)
+      || ![average, strikeRate].every(n => n === null || (Number.isFinite(n) && n >= 0))) {
+    return res.status(400).json({ error: 'Enter valid batting figures' });
+  }
+  const score = { matches, runs, average, strikeRate };
+  const result = await pool.query("UPDATE players SET data=jsonb_set(data,'{battingScore}',$3::jsonb) WHERE tournament_id=$1 AND id=$2", [id, playerId, JSON.stringify(score)]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Player not found' });
+  res.json({ score });
+});
+
 app.get('/api/tournaments/:id/deleted-players', requireUser, async (req, res) => {
   if (!await owns(req.params.id, req.user.id)) return res.status(404).json({ error: 'Tournament not found' });
   res.set('Cache-Control', 'no-store');
