@@ -28,4 +28,15 @@ export default defineConfig({
   optimizeDeps: {
     include: ['exceljs', 'jszip'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // React changes far less often than app code, so keep it in its own
+        // long-cached chunk instead of re-downloading it with every deploy.
+        manualChunks: {
+          react: ['react', 'react-dom'],
+        },
+      },
+    },
+  },
 });

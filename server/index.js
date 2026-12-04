@@ -2,6 +2,7 @@ import { registrationPayment } from '../shared/registrationPayment.js';
 import { mediaColumns, projectMedia, restoreMedia, compactLiveState, registerRecordMedia } from './recordMedia.js';
 import { bootstrapPlayersSql, projectPlayerMedia, restorePlayerMedia, registerBootstrapMedia } from './bootstrapMedia.js';
 import compression from 'compression';
+import { sendConditionalJson } from './conditionalJson.js';
 import { mountStaticFrontend } from './staticFrontend.js';
 import { registerSnapshotRoutes } from './snapshotRoutes.js';
 import { registerAuctionRoutes } from './auctionRoutes.js';
@@ -28,7 +29,9 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10, 
 const app = express();
 app.disable('x-powered-by');
 // Compress large bootstrap responses and static bundles during transfer.
-app.use(compression({ threshold: 1024 }));
+// Level 4 keeps the origin CPU low on big roster payloads with almost no
+// size penalty versus the default level.
+app.use(compression({ threshold: 1024, level: 4 }));
 app.set('trust proxy', 1);
 // Backups embed uploaded photos, so a restore can be far larger than a normal save.
 app.use('/api/db/import', express.json({ limit: '200mb' }));
@@ -264,7 +267,10 @@ app.get('/api/db/bootstrap', requireUser, async (req, res) => {
     pool.query(bootstrapPlayersSql, [id, req.user.role === 'ADMIN']),
     pool.query('SELECT rules,live_state FROM organizer_settings WHERE organizer_id=$1', [id]),
   ]);
-  res.json({ success: true, dbType: 'PostgreSQL', tournaments: tournaments.rows.map(row => projectMedia('tournaments', row)), teams: teams.rows.map(row => projectMedia('teams', row)), players: players.rows.map(projectPlayerMedia), rules: settings.rows[0]?.rules || null, liveState: settings.rows[0]?.live_state || null });
+  res.set('Cache-Control', 'private, no-cache');
+  // A revalidated roster (304) is a few hundred bytes instead of megabytes,
+  // which matters for phones on venue Wi-Fi.
+  sendConditionalJson(req, res, { success: true, dbType: 'PostgreSQL', tournaments: tournaments.rows.map(row => projectMedia('tournaments', row)), teams: teams.rows.map(row => projectMedia('teams', row)), players: players.rows.map(projectPlayerMedia), rules: settings.rows[0]?.rules || null, liveState: settings.rows[0]?.live_state || null });
 });
 
 app.post('/api/tournaments/:id/player-profile', requireUser, limit, async (req, res) => {

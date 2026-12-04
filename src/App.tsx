@@ -52,6 +52,19 @@ const DeviceSimulatorView = lazy(() => import('./components/DeviceSimulatorView'
 
 const RESUMABLE_VIEWS: ViewMode[] = ['TOURNAMENT_OVERVIEW', 'TOURNAMENTS', 'AUCTIONEER', 'STAGE', 'PADDLE', 'PLAYERS', 'TEAMS', 'SQUADS', 'RULES', 'FORM_BUILDER', 'ADMIN_PANEL', 'ORGANIZER_PROFILE'];
 const PLAYER_ROLE_KEY = 'cap_app_role';
+/** Last confirmed session, cached so a returning organizer does not stare at a spinner. */
+const USER_CACHE_KEY = 'cap_last_user';
+const readCachedUser = (): User | null => {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    const user = raw ? JSON.parse(raw) : null;
+    return user && typeof user.id === 'string' ? user as User : null;
+  } catch { return null; }
+};
+const cacheUser = (user: User | null) => {
+  try { if (user) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user)); else localStorage.removeItem(USER_CACHE_KEY); } catch { /* private mode */ }
+};
+
 /** Player area opens via ?mode=player, or automatically for someone who last used it on this device. */
 const startsInPlayerMode = () => {
   if (typeof window === 'undefined') return false;
@@ -64,6 +77,7 @@ const startsInPlayerMode = () => {
 function AppContent() {
   const settling = useRef(false);
   const mutationRevision = useRef(0);
+  const appliedNavigation = useRef('');
   const snapshotVersions = useRef<Record<string, { players: string; teams: string }>>({});
   const seenAuctionEvent = useRef('');
   const serverTournaments = useRef('');
@@ -83,11 +97,13 @@ function AppContent() {
   const [isDbModalOpen, setIsDbModalOpen] = useState(false);
 
   // Authentication & Current User State
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(() => readCachedUser());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'REGISTER' | 'ADMIN_LOGIN'>('LOGIN');
 
   const handleLoginSuccess = (user: User) => {
+    cacheUser(user);
+    appliedNavigation.current = '';
     setCurrentUser(user);
     setIsAuthModalOpen(false);
     setViewMode(user.role === 'ADMIN' ? 'ADMIN_PANEL' : 'TOURNAMENT_OVERVIEW');
@@ -101,6 +117,8 @@ function AppContent() {
       if (!response.ok && response.status !== 401) throw new Error('Sign out failed');
     } catch { setSaveMessage('Could not sign out. Check your connection and retry.'); return; }
     dbService.clearPending();
+    cacheUser(null);
+    appliedNavigation.current = '';
     setDataReady(false);
     setLiveReady(false);
     setLoadedLiveTournamentId('');
@@ -234,10 +252,19 @@ function AppContent() {
     if (params.get('mode') === 'simulator' || params.get('mode') === 'device') { setAuthChecked(true); return; }
     if (params.has('tournamentId') && ['obs', 'register', 'form', 'summary', 'live', 'spectator', 'registrations'].includes(params.get('mode') || '')) { setAuthChecked(true); return; }
     if (startsInPlayerMode()) { setAuthChecked(true); return; }
-    requestJson('/api/auth/me').then((data) => data.user as User).then(setCurrentUser).catch(() => {
-      setCurrentUser(null);
-      // The session cookie is httpOnly, so only the server can say who is signed in.
-      if (params.has('tournamentId') && params.get('mode') === 'players') setViewMode('PUBLIC_REGISTRATIONS');
+    requestJson('/api/auth/me').then((data) => {
+      const user = data.user as User;
+      cacheUser(user);
+      setCurrentUser(user);
+    }).catch((error) => {
+      // Only a real 401 signs the organizer out; a network hiccup keeps the
+      // last known session so the cached roster can still open.
+      if ((error as { status?: number }).status === 401) {
+        cacheUser(null);
+        setCurrentUser(null);
+        // The session cookie is httpOnly, so only the server can say who is signed in.
+        if (params.has('tournamentId') && params.get('mode') === 'players') setViewMode('PUBLIC_REGISTRATIONS');
+      }
     }).finally(() => setAuthChecked(true));
   }, []);
 
@@ -291,36 +318,64 @@ function AppContent() {
   useEffect(() => {
     if (!currentUser || ['PUBLIC_REGISTER', 'PUBLIC_SUMMARY', 'PUBLIC_REGISTRATIONS', 'OBS'].includes(viewMode) && new URLSearchParams(window.location.search).has('tournamentId')) return;
     let cancelled = false;
-    setDataReady(false);
     setDataError('');
     dbService.setScope(currentUser.id);
-    dbService.flushSync().then(() => loadSnapshot('auction-roster:' + currentUser.id, () => dbService.fetchBootstrapData())).then((data) => {
-      if (cancelled) return;
-      if (!data?.success) throw new Error('Could not load your tournaments');
+    const cacheKey = 'auction-roster:' + currentUser.id;
+    let hasCachedRoster = false;
+
+    function applyRoster(data: any) {
+      if (cancelled || !data?.success) return;
       serverTournaments.current = JSON.stringify(data.tournaments || []);
       setTournaments(data.tournaments || []);
       serverTeams.current = JSON.stringify(data.teams || []);
-      serverPlayers.current = JSON.stringify(data.players || []);
       setTeams(data.teams || []);
+      serverPlayers.current = JSON.stringify(data.players || []);
       setPlayers(data.players || []);
       setRules(data.tournaments?.[0]?.rules || data.rules || initialRules);
-      const requestedId = new URLSearchParams(window.location.search).get('tournamentId');
-      const requested = data.tournaments?.find(t => t.id === requestedId);
-      // A refresh during the auction returns to the same tournament and screen.
-      let remembered: { id?: string; view?: ViewMode } = {};
-      try { remembered = JSON.parse(sessionStorage.getItem(`cap_place_${currentUser.id}`) || '{}'); } catch { /* start fresh */ }
-      const resumed = data.tournaments?.find(t => t.id === remembered.id);
-      const opened = requested || resumed || data.tournaments?.[0];
-      setActiveTournamentId(opened?.id || '');
-      if (opened) setRules(opened.rules || initialRules);
-      if (new URLSearchParams(window.location.search).get('mode') !== 'summary') {
-        if (new URLSearchParams(window.location.search).get('mode') === 'players' && requested) setViewMode('PLAYERS');
-        else if (resumed && remembered.view && RESUMABLE_VIEWS.includes(remembered.view)) setViewMode(remembered.view);
-        else if (currentUser.role === 'ADMIN') setViewMode('ADMIN_PANEL');
-        else setViewMode(data.tournaments?.length === 1 ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS');
+      // Only the first paint chooses the screen; a background refresh must not
+      // pull the organizer away from the view they are already using.
+      if (appliedNavigation.current !== currentUser.id) {
+        appliedNavigation.current = currentUser.id;
+        const requestedId = new URLSearchParams(window.location.search).get('tournamentId');
+        const requested = data.tournaments?.find((t: Tournament) => t.id === requestedId);
+        // A refresh during the auction returns to the same tournament and screen.
+        let remembered: { id?: string; view?: ViewMode } = {};
+        try { remembered = JSON.parse(sessionStorage.getItem(`cap_place_${currentUser.id}`) || '{}'); } catch { /* start fresh */ }
+        const resumed = data.tournaments?.find((t: Tournament) => t.id === remembered.id);
+        const opened = requested || resumed || data.tournaments?.[0];
+        setActiveTournamentId(opened?.id || '');
+        if (opened) setRules(opened.rules || initialRules);
+        if (new URLSearchParams(window.location.search).get('mode') !== 'summary') {
+          if (new URLSearchParams(window.location.search).get('mode') === 'players' && requested) setViewMode('PLAYERS');
+          else if (resumed && remembered.view && RESUMABLE_VIEWS.includes(remembered.view)) setViewMode(remembered.view);
+          else if (currentUser.role === 'ADMIN') setViewMode('ADMIN_PANEL');
+          else setViewMode(data.tournaments?.length === 1 ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS');
+        }
       }
       setDataReady(true);
-    }).catch((err) => { if (!cancelled) setDataError(err.message); });
+    }
+
+    // A reload during the auction paints the last roster instantly, then
+    // revalidates it in the background.
+    let cachedRoster: any = null;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) cachedRoster = JSON.parse(cached);
+    } catch { /* ignore malformed cache */ }
+    if (appliedNavigation.current !== currentUser.id) setDataReady(false);
+    if (cachedRoster?.success) { hasCachedRoster = true; applyRoster(cachedRoster); }
+
+    dbService.flushSync()
+      .then(() => loadSnapshot(cacheKey, () => dbService.fetchBootstrapData()))
+      .then((data) => {
+        if (!data?.success && !hasCachedRoster && !cancelled) setDataError('Could not load your tournaments');
+        applyRoster(data);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if ((err as { status?: number }).status === 401) { cacheUser(null); setCurrentUser(null); return; }
+        if (!hasCachedRoster) setDataError(err.message);
+      });
     return () => { cancelled = true; };
   }, [currentUser?.id]);
 
@@ -905,7 +960,7 @@ function AppContent() {
     const state = (publicSummary as any).liveState || {};
     return <ObsOverlayView timerSeconds={publicSummary.tournament.rules?.timerSeconds} currency={publicSummary.tournament.rules?.currency} currentPlayer={publicSummary.players.find(p => p.id === state.currentPlayerId) || null} currentBid={state.currentBid || 0} leadingTeam={publicSummary.teams.find(t => t.id === state.leadingTeam?.id) || null} bidsHistory={[]} isSold={isSold} isUnsold={isUnsold} lastSoldInfo={lastSoldInfo} />;
   }
-  if (!authChecked) return <LoadingScreen />;
+  // Paint the entry screen immediately; the session check finishes in the background.
   if (!currentUser) return <LandingScreen onPlayer={enterPlayerMode} onOrganizer={() => { setAuthInitialMode('LOGIN'); setIsAuthModalOpen(true); }} onAdmin={() => { setAuthInitialMode('ADMIN_LOGIN'); setIsAuthModalOpen(true); }} onRegister={() => { setAuthInitialMode('REGISTER'); setIsAuthModalOpen(true); }}><AuthModal initialMode={authInitialMode} isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onSuccess={handleLoginSuccess} /></LandingScreen>;
   if (!dataReady) return <LoadingScreen error={dataError} />;
 

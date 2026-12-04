@@ -6,7 +6,7 @@ export function cacheSnapshot(key: string, data: unknown) {
 export async function loadSnapshot<T>(key: string, fetchData: () => Promise<T>): Promise<T> {
   try {
     const data = await fetchData();
-    cacheSnapshot(key, data);
+    if (data != null) cacheSnapshot(key, data);
     return data;
   } catch (error) {
     const status = (error as { status?: number }).status;
