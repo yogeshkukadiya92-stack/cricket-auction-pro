@@ -3,7 +3,7 @@ import { compressUploadedImage } from './imageCompression.js';
 import { decodeDataImage } from '../shared/playerAccess.js';
 
 const tournamentFields = ['id', 'name', 'season', 'year', 'sponsor', 'ground', 'city', 'registrationFee', 'registrationOpen', 'defaultBasePrice'];
-const playerFields = ['id', 'name', 'role', 'battingStyle', 'bowlingStyle', 'city', 'basePrice', 'stats', 'approvalStatus', 'status', 'registeredAt'];
+const playerFields = ['id', 'name', 'mobile', 'role', 'battingStyle', 'bowlingStyle', 'city', 'basePrice', 'stats', 'approvalStatus', 'status', 'registeredAt'];
 // Project public fields in PostgreSQL so photos and private form responses never
 // travel through the directory query. The existing tournament/id keys cover these reads.
 export const publicProjection = fields => fields.map(field => `'${field}', data->'${field}'`).join(', ');
@@ -17,7 +17,7 @@ export function registerPublicDirectoryRoutes(app, { pool }) {
   app.get(base, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const root = `/api/public/tournaments/${encodeURIComponent(req.params.id)}/players-directory`;
-    const result = await pool.query(`SELECT jsonb_build_object(${publicProjection(tournamentFields)}) AS data, ${publicImageProjection('logoUrl')} FROM tournaments WHERE id=$1`, [req.params.id]);
+    const result = await pool.query(`SELECT jsonb_build_object(${publicProjection(tournamentFields)}) AS data, ${publicImageProjection('logoUrl')}, (SELECT field->>'id' FROM jsonb_array_elements(coalesce(data->'customFields', '[]'::jsonb)) field WHERE field->>'label' ~* '^(gam|gaam|village|ગામ)' LIMIT 1) AS village_field_id FROM tournaments WHERE id=$1`, [req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Tournament not found' });
     const page = Math.max(0, Math.min(10000, Number.parseInt(req.query.page, 10) || 0));
     const pageSize = 48;
@@ -26,7 +26,7 @@ export function registerPublicDirectoryRoutes(app, { pool }) {
     const role = ['BATSMAN','BOWLER','ALL_ROUNDER','WICKET_KEEPER'].includes(req.query.role) ? req.query.role : '';
     const matches = "($2::text='' OR data->>'name' ILIKE $2 OR data->>'city' ILIKE $2 OR data->>'role' ILIKE $2) AND ($3::text='' OR data->>'role'=$3)";
     const [rows, totals] = await Promise.all([
-      pool.query(`SELECT jsonb_build_object(${publicProjection(playerFields)}) AS data, ${publicImageProjection('photoUrl')} FROM players WHERE tournament_id=$1 AND ${approved} AND ${matches} ORDER BY data->>'registeredAt' DESC NULLS LAST, id LIMIT $4 OFFSET $5`, [req.params.id, pattern, role, pageSize, page * pageSize]),
+      pool.query(`SELECT jsonb_build_object(${publicProjection(playerFields)}, 'village', coalesce(nullif(btrim(data->'customData'->>$6::text), ''), data->>'city')) AS data, ${publicImageProjection('photoUrl')} FROM players WHERE tournament_id=$1 AND ${approved} AND ${matches} ORDER BY data->>'registeredAt' DESC NULLS LAST, id LIMIT $4 OFFSET $5`, [req.params.id, pattern, role, pageSize, page * pageSize, result.rows[0].village_field_id || null]),
       pool.query(`SELECT jsonb_build_object('total',count(*),'batsmen',count(*) FILTER (WHERE data->>'role'='BATSMAN'),'bowlers',count(*) FILTER (WHERE data->>'role'='BOWLER'),'allRounders',count(*) FILTER (WHERE data->>'role'='ALL_ROUNDER'),'keepers',count(*) FILTER (WHERE data->>'role'='WICKET_KEEPER'),'approved',count(*),'pending',0) AS stats, count(*) FILTER (WHERE ${matches})::int AS matched FROM players WHERE tournament_id=$1 AND ${approved}`, [req.params.id, pattern, role]),
     ]);
     const { stats, matched } = totals.rows[0];

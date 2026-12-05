@@ -19,13 +19,17 @@ test('anonymous directory loads metadata separately from photos and keeps photos
     if (sql.includes('count(*)')) return {rows:[{stats:{total:1,batsmen:1,bowlers:0,allRounders:0,keepers:0,approved:1,pending:0},matched:1}]};
     assert.ok(sql.includes('jsonb_build_object'), 'List queries project metadata rather than full records');
     assert.ok(sql.includes("LIKE 'data:image/%'"), 'Embedded images stay in the database during list reads');
-    for (const privateField of ['mobile', 'email', 'paymentScreenshotUrl', 'customData', 'paymentUtr']) {
+    for (const privateField of ['email', 'paymentScreenshotUrl', 'paymentUtr']) {
       assert.ok(!sql.includes(`data->'${privateField}'`));
     }
-    if (sql.includes('FROM tournaments')) return { rowCount: 1, rows: [{ data: { id: 't1', name: 'League' }, uploaded_image: true }] };
+    assert.ok(!sql.includes("'customData', data->'customData'"), 'Full private form responses must not be exposed');
+    if (sql.includes('FROM tournaments')) return { rowCount: 1, rows: [{ data: { id: 't1', name: 'League' }, uploaded_image: true, village_field_id: 'village-field' }] };
+    assert.ok(sql.includes("'mobile', data->'mobile'"), 'Shared player list includes mobile numbers');
     assert.ok(sql.includes("coalesce(data->>'approvalStatus'"));
     assert.ok(sql.includes("DESC NULLS LAST, id"));
-    return { rows: [{ data: { id: 'p1', name: 'Ravi', role: 'BATSMAN' }, uploaded_image: true }] };
+    assert.equal(params[5], 'village-field');
+    assert.ok(sql.includes("'village', coalesce(nullif(btrim(data->'customData'->>$6::text), ''), data->>'city')"));
+    return { rows: [{ data: { id: 'p1', name: 'Ravi', mobile: '9876543210', village: 'Babra', role: 'BATSMAN' }, uploaded_image: true }] };
   } } });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
@@ -39,6 +43,9 @@ test('anonymous directory loads metadata separately from photos and keeps photos
   assert.ok(!text.includes('base64'));
   const data = JSON.parse(text);
   assert.equal(data.players[0].name, 'Ravi');
+  assert.equal(data.players[0].mobile, '9876543210');
+  assert.equal(data.players[0].village, 'Babra');
+  assert.equal(data.players[0].customData, undefined);
   assert.equal(data.players[0].approvalStatus, 'APPROVED');
   for (const imagePath of [data.players[0].photoUrl, data.tournament.logoUrl]) {
     const image = await fetch(`${base}${imagePath}`);

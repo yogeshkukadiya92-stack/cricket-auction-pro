@@ -10,6 +10,7 @@ import {
   Copy,
   Check,
   MapPin,
+  Phone,
   Calendar,
   Sparkles,
   ArrowRight,
@@ -29,11 +30,13 @@ import { Tournament, Player, PlayerRole } from '../types';
 interface PublicPlayerInfo {
   id: string;
   name: string;
+  mobile?: string;
   photoUrl: string;
   role: string;
   battingStyle?: string;
   bowlingStyle?: string;
   city?: string;
+  village?: string;
   basePrice?: number;
   stats?: {
     matches: number;
@@ -83,6 +86,14 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
   const [selectedRole, setSelectedRole] = useState<string>('ALL');
   useEffect(() => setPage(0), [selectedRole]);
   const [selectedPlayer, setSelectedPlayer] = useState<PublicPlayerInfo | null>(null);
+  useEffect(() => {
+    if (!selectedPlayer) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSelectedPlayer(null); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => { document.body.style.overflow = previous; document.removeEventListener('keydown', closeOnEscape); };
+  }, [selectedPlayer]);
   const [copied, setCopied] = useState(false);
 
   // Extract tournament ID from URL
@@ -511,10 +522,10 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                     </div>
 
                     {/* City Tag on photo */}
-                    {player.city && (
+                    {(player.village || player.city) && (
                       <div className="absolute bottom-2 left-2.5 caption text-[11px] font-semibold text-slate-300 flex items-center gap-1 drop-shadow-md">
                         <MapPin className="w-3 h-3 text-gold-400" />
-                        <span>{player.city}</span>
+                        <span>{player.village || player.city}</span>
                       </div>
                     )}
                   </div>
@@ -524,6 +535,12 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                     <h3 className="text-base font-display font-bold text-white group-hover:text-gold-300 transition-colors line-clamp-1">
                       {player.name}
                     </h3>
+                    {player.mobile && (
+                      <a href={`tel:${player.mobile}`} onClick={event => event.stopPropagation()} className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-gold-300 w-fit" aria-label={`Call ${player.name} at ${player.mobile}`}>
+                        <Phone className="w-3 h-3" />
+                        {player.mobile}
+                      </a>
+                    )}
                     <p className="text-xs text-slate-400 line-clamp-1">
                       {player.battingStyle || 'Right Hand'} • {player.bowlingStyle || 'Right Arm'}
                     </p>
@@ -556,9 +573,9 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                     <span className="text-slate-400 caption text-[11px]">
                       Base Price: <strong className="text-white">₹{(player.basePrice || tournament?.defaultBasePrice || 20000).toLocaleString()}</strong>
                     </span>
-                    <span className="text-gold-400 font-bold group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5 caption text-[11px]">
-                      View Profile <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
+                    <button type="button" onClick={event => { event.stopPropagation(); setSelectedPlayer(player); }} aria-label={`View ${player.name}`} className="text-gold-400 font-bold group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5 caption text-[11px]">
+                      View <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -586,8 +603,8 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
 
       {/* Player Detail Modal */}
       {selectedPlayer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-          <div className="relative w-full max-w-lg rounded-3xl bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-slate-800 shadow-2xl p-6 sm:p-7 text-white space-y-5 overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label={`${selectedPlayer.name} profile`} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
+          <div className="relative w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-3xl bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-slate-800 shadow-2xl p-6 sm:p-7 text-white space-y-5">
             <div className="flex items-start justify-between border-b border-slate-800 pb-4">
               <div className="flex items-center gap-3">
                 <span className="w-10 h-10 rounded-xl bg-gold-500/20 border border-gold-500/40 grid place-items-center text-xl text-gold-400 font-black">
@@ -596,7 +613,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                 <div>
                   <h3 className="text-xl font-display font-black text-white">{selectedPlayer.name}</h3>
                   <p className="text-xs text-slate-400">
-                    {selectedPlayer.city ? `${selectedPlayer.city} • ` : ''}
+                    {(selectedPlayer.village || selectedPlayer.city) ? `${selectedPlayer.village || selectedPlayer.city} • ` : ''}
                     {getRoleBadge(selectedPlayer.role).label}
                   </p>
                 </div>
@@ -604,6 +621,8 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
               <button
                 type="button"
                 onClick={() => setSelectedPlayer(null)}
+                aria-label="Close player profile"
+                autoFocus
                 className="p-2 text-slate-400 hover:text-white rounded-xl bg-slate-800/60 hover:bg-slate-800 transition"
               >
                 <X className="w-5 h-5" />
@@ -611,13 +630,13 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
             </div>
 
             {/* Photo & Styles */}
-            <div className="flex flex-col sm:flex-row gap-5 items-center">
-              <div className="w-36 h-44 rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-lg shrink-0">
+            <div className="flex flex-col gap-5 items-center">
+              <div className="w-full h-[50dvh] rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-lg shrink-0">
                 {selectedPlayer.photoUrl ? (
                   <img decoding="async" loading="lazy"
                     src={selectedPlayer.photoUrl}
                     alt={selectedPlayer.name}
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-full object-contain"
                   />
                 ) : (
                   <div className="w-full h-full grid place-items-center text-4xl bg-slate-900 text-slate-600">
