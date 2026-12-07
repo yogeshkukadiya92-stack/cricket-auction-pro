@@ -17,6 +17,25 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
     let state = compactLiveState(live.rows[0]?.data, req.params.id);
     if (!state.currentPlayerId) state = { ...state, currentPlayerId: '', currentBid: 0, leadingTeam: null, bidsHistory: [] };
     const command = req.body || {};
+    if (command.action === 'UNDO') {
+      const failUndo = message => { throw Object.assign(new Error(message), { status: 409 }); };
+      if (!state.currentPlayerId || command.playerId !== state.currentPlayerId) failUndo('Auction lot changed; refresh and try again');
+      const selected = await client.query("SELECT data->>'status' AS status, data->>'approvalStatus' AS approval FROM players WHERE tournament_id=$1 AND id=$2", [req.params.id, command.playerId]);
+      const player = selected.rows[0];
+      if (!player || !['AVAILABLE', 'IN_AUCTION'].includes(player.status) || (player.approval && player.approval !== 'APPROVED')) failUndo('Auction lot changed; refresh and try again');
+      const [latest, ...history] = state.bidsHistory || [];
+      if (command.bidId && latest?.id !== command.bidId) failUndo('Latest bid changed. Review the current bid before undoing.');
+      const previous = history[0];
+      let leadingTeam = null;
+      if (previous) {
+        const result = await client.query(`SELECT ${mediaColumns('teams')} FROM teams WHERE tournament_id=$1 AND id=$2`, [req.params.id, previous.teamId]);
+        if (result.rows[0]) leadingTeam = projectMedia('teams', result.rows[0]);
+      }
+      state = { ...state, revision: randomUUID(), tournamentId: req.params.id, bidsHistory: history, currentBid: previous?.amount || 0, leadingTeam };
+      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [req.params.id, state]);
+      await client.query('COMMIT');
+      return res.json({ success: true, liveState: state });
+    }
     // Selection needs one eligible record, not every player and team (and their media).
     if (command.action === 'SELECT') {
       if (command.playerId !== state.currentPlayerId) {
@@ -112,9 +131,6 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
           const record = { id: batch ? entry.id : randomUUID(), playerId: player.id, teamId: team.id, teamName: team.name, amount, timestamp: Date.now() };
           state = { ...state, currentBid: amount, leadingTeam: team, bidsHistory: [record, ...(state.bidsHistory || [])] };
         }
-      } else if (body.action === 'UNDO') {
-        const history = (state.bidsHistory || []).slice(1), previous = history[0];
-        state = { ...state, bidsHistory: history, currentBid: previous?.amount || 0, leadingTeam: teams.find(t => t.id === previous?.teamId) || null };
       } else if (body.action === 'SOLD' || body.action === 'UNSOLD') {
         if (body.action === 'SOLD') {
           const winner = teams.find(t => t.id === state.leadingTeam?.id);

@@ -7,17 +7,19 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   let players = [{ id:'p2',tournamentId:'t1',name:'Player Two',status:'AVAILABLE',basePrice:100,lotOrder:2 },{ id:'p1',tournamentId:'t1',name:'Player One',status:'AVAILABLE',basePrice:100,photoUrl:'/one.png',lotOrder:1 }];
   let teams = [{ id:'k11',tournamentId:'t1',name:'Karma 11',totalPurse:1000,remainingPurse:1000 }];
   let tournamentBasePrice = 100;
+  const queries = [];
   let state = {}; const rules = { minPlayersPerTeam:2,maxPlayersPerTeam:2,minimumPlayerReserve:100 };
   const pool = { connect: async () => {
     let before;
     return { release(){}, query: async(sql,values=[]) => {
+      queries.push(sql);
       if(sql==='BEGIN'){before=structuredClone({players,teams,state});return{rows:[]};}
       if(sql==='COMMIT')return{rows:[]};
       if(sql==='ROLLBACK'){({players,teams,state}=before);return{rows:[]};}
       if(sql.includes("data->'rules'"))return{rows:[{rules, base_price:tournamentBasePrice}]};
       if(sql.includes("AS approval FROM players"))return{rows:players.filter(p=>p.id===values[1]).map(p=>({status:p.status,approval:p.approvalStatus}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM players'))return{rows:players.map(data=>({data:structuredClone(data)}))};
-      if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.map(data=>({data:structuredClone(data)}))};
+      if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.filter(team=>!values[1] || team.id===values[1]).map(data=>({data:structuredClone(data)}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM tournament_live_state'))return{rows:[{data:structuredClone(state)}]};
       if(sql.startsWith('SELECT'))return{rows:[{id:'t1'}]};
       if(sql.startsWith('UPDATE players p')) { const patches=JSON.parse(values[1]); players=players.map(p=>{const patch=patches.find(x=>x.id===p.id);if(!patch)return p;const {soldPrice,soldToTeamId,...rest}=p;return {...rest,...patch};}); }
@@ -51,7 +53,11 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   assert.equal((await command('BID_BATCH', raises)).status, 200);
   assert.equal((await command('BID_BATCH', raises)).status, 200);
   assert.deepEqual(state.bidsHistory.map(bid => bid.amount), [200, 150, 100]);
-  await command('UNDO');
+  assert.equal((await command('UNDO', { bidId: 'bid-150' })).status, 409);
+  assert.equal(state.currentBid, 200);
+  queries.length = 0;
+  assert.equal((await command('UNDO', { bidId: 'bid-200' })).status, 200);
+  assert.ok(queries.filter(sql => sql.includes('FROM players') || sql.includes('FROM teams')).every(sql => sql.includes('AND id=$2')));
   assert.equal(state.currentBid, 150);
   assert.equal(state.leadingTeam.id, 'k11');
   await command('UNDO');

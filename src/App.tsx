@@ -647,17 +647,33 @@ function AppContent() {
     setAuctionBusy(true);
     const id = activeTournamentId;
     mutationRevision.current++;
+    const undo = action === 'UNDO';
+    const previewUndo = undo && !bidFlight.current && !readBids().bids.length && bidsHistory.length > 0;
+    const updateBid = (history: BidRecord[]) => {
+      setBidsHistory(history);
+      setCurrentBid(history[0]?.amount || 0);
+      setLeadingTeam(teams.find(team => team.id === history[0]?.teamId) ?? null);
+    };
+    const path = `/api/tournaments/${encodeURIComponent(id)}`;
     try {
-      await dbService.flushSync();
+      if (previewUndo) updateBid(bidsHistory.slice(1));
+      if (!undo) await dbService.flushSync();
       await flushBids();
       if (currentScope.current !== bidKey || action === 'SYNC') return;
-      const data = await requestJson(`/api/tournaments/${encodeURIComponent(id)}/auction`, {
+      const data = await requestJson(path + '/auction', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, playerId: currentPlayerId, ...extra }),
       });
-      applyAuctionSnapshot(data, id);
-      } catch (error) { notify((error as Error).message, 'warn'); }
-    finally { settling.current = false; setAuctionBusy(false); }
+      if (currentScope.current === bidKey) applyAuctionSnapshot(data, id);
+    } catch (error) {
+      if (currentScope.current === bidKey) {
+        if (previewUndo) {
+          updateBid(bidsHistory);
+          setLeadingTeam(leadingTeam);
+        }
+        notify((error as Error).message, 'warn');
+      }
+    } finally { settling.current = false; setAuctionBusy(false); }
   };
   useEffect(() => {
     if (!liveReady || loadedLiveTournamentId !== activeTournamentId) return;
@@ -692,7 +708,7 @@ function AppContent() {
   };
   const handleSold = () => { void runAuctionCommand('SOLD', { teamId: leadingTeam?.id, amount: currentBid }); };
   const handleUnsold = () => { void runAuctionCommand('UNSOLD'); };
-  const handleUndoBid = () => { void runAuctionCommand('UNDO'); };
+  const handleUndoBid = () => { void runAuctionCommand('UNDO', { bidId: bidsHistory[0]?.id }); };
   const handleSelectPlayer = (player: Player) => { void runAuctionCommand('SELECT', { playerId: player.id }); };
 
   // Display and paddle clients read the same authoritative auction state.
