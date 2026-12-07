@@ -14,13 +14,19 @@ interface SquadShareDialogProps {
   onClose: () => void;
 }
 
-function isShareLink(value: string) {
-  if (!value.trim()) return true;
+function normalizeShareLink(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/\s/.test(trimmed)) return null;
+
+  // Invite links are often copied as a hostname and path.
+  const absolute = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
-    const url = new URL(value.trim());
-    return ['http:', 'https:'].includes(url.protocol) && !/\s/.test(value.trim());
+    const url = new URL(absolute);
+    if (!url.hostname.includes('.') || url.username || url.password) return null;
+    return url.href;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -60,15 +66,17 @@ export function SquadShareDialog(props: SquadShareDialogProps) {
     };
   }, [team, squad, currency, tournamentName]);
 
+  const squadUrl = normalizeShareLink(joinLink);
+  const groupUrl = normalizeShareLink(groupLink);
   const message = [
     `🏏 *Welcome to the ${team.name} squad!*`,
     `You’ve been selected to play for *${team.name}* in ${season ? `${season} of the ` : ''}*${tournamentName}*. Check out the attached banner to meet your teammates!`,
-    joinLink.trim() && `✅ *Join our squad*\n${joinLink.trim()}`,
-    groupLink.trim() && `💬 *Join the ${team.name} WhatsApp group*\n${groupLink.trim()}`,
+    squadUrl && `✅ *Join our squad*\n${squadUrl}`,
+    groupUrl && `💬 *Join the ${team.name} WhatsApp group*\n${groupUrl}`,
     'See you on the field! 🏏',
   ].filter(Boolean).join('\n\n');
 
-  const validLinks = isShareLink(joinLink) && isShareLink(groupLink);
+  const validLinks = squadUrl !== null && groupUrl !== null;
   const shareData = banner && { files: [banner.file], text: message };
   const canShare = Boolean(shareData && navigator.share && navigator.canShare?.(shareData));
 
@@ -99,15 +107,15 @@ export function SquadShareDialog(props: SquadShareDialogProps) {
         <div className="min-w-0 space-y-3">
           <label className="block text-sm font-semibold">
             Join our squad link
-            <input autoFocus type="url" value={joinLink} onChange={(event) => setJoinLink(event.target.value)}
-              aria-invalid={!isShareLink(joinLink)} placeholder="https://…" className="mt-1 w-full rounded-lg border border-white/20 bg-black/25 px-3 py-2" />
+            <input autoFocus type="text" inputMode="url" value={joinLink} onChange={(event) => setJoinLink(event.target.value)}
+              aria-invalid={squadUrl === null} placeholder="https://…" className="mt-1 w-full rounded-lg border border-white/20 bg-black/25 px-3 py-2" />
           </label>
           <label className="block text-sm font-semibold">
             WhatsApp group link
-            <input type="url" value={groupLink} onChange={(event) => setGroupLink(event.target.value)}
-              aria-invalid={!isShareLink(groupLink)} placeholder="https://chat.whatsapp.com/…" className="mt-1 w-full rounded-lg border border-white/20 bg-black/25 px-3 py-2" />
+            <input type="text" inputMode="url" value={groupLink} onChange={(event) => setGroupLink(event.target.value)}
+              aria-invalid={groupUrl === null} placeholder="https://chat.whatsapp.com/…" className="mt-1 w-full rounded-lg border border-white/20 bg-black/25 px-3 py-2" />
           </label>
-          {!validLinks && <p role="status" className="text-sm text-red-400">Enter complete links starting with https:// or http://.</p>}
+          {!validLinks && <p role="status" className="text-sm text-red-400">Enter a valid link, such as cricheroes.com/invite-team/…</p>}
           <label className="block text-sm font-semibold">
             Message preview
             <textarea readOnly value={message} rows={9} className="mt-1 w-full rounded-lg border border-white/20 bg-black/25 px-3 py-2 font-normal" />
