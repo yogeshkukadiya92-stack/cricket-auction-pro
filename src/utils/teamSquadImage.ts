@@ -83,7 +83,7 @@ export const renderTeamSquadImage = async (
 
   const [logoImg, ...photos] = await Promise.all([
     isImageLogo(team.logo) ? loadImage(team.logo) : Promise.resolve(null),
-    ...sorted.map((p) => loadImage(p.photoUrl || '/player-placeholder.svg')),
+    ...sorted.map(async (p) => (await loadImage(p.photoUrl)) ?? loadImage('/player-placeholder.svg')),
   ]);
 
   // Header
@@ -110,7 +110,7 @@ export const renderTeamSquadImage = async (
   }
   ctx.fillStyle = '#fff';
   ctx.font = font('900', 56);
-  ctx.fillText(fitText(ctx, team.name, W - 300), 240, 170);
+  ctx.fillText(team.name, 240, 170, W - 300);
   ctx.fillStyle = '#94a3b8';
   ctx.font = font('600', 30);
   ctx.fillText(fitText(ctx, team.ownerName ? `Owner: ${team.ownerName}` : '', W - 300), 240, 220);
@@ -142,10 +142,11 @@ export const renderTeamSquadImage = async (
     ctx.restore();
     ctx.fillStyle = '#fff';
     ctx.font = font('800', 28);
-    ctx.fillText(fitText(ctx, p.name, cellW - 120), x + 108, y + 46);
+    ctx.fillText(p.name, x + 108, y + 46, cellW - 124);
     ctx.font = font('600', 22);
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(ROLE_SHORT[p.role] || p.role, x + 108, y + 84);
+    const number = p.lotOrder > 0 ? `#${p.lotOrder}  ·  ` : '';
+    ctx.fillText(`${number}${ROLE_SHORT[p.role] || p.role}`, x + 108, y + 84);
     ctx.fillStyle = '#34d399';
     ctx.font = font('800', 24);
     ctx.textAlign = 'right';
@@ -167,35 +168,4 @@ export const renderTeamSquadImage = async (
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create image'))), 'image/png'),
   );
-};
-
-export const shareTeamSquadImage = async (
-  team: Team,
-  squad: Player[],
-  formatPrice: (v: number) => string,
-  title?: string,
-) => {
-  const blob = await renderTeamSquadImage(team, squad, formatPrice, title);
-  const fileName = `${team.name.replace(/[^\w-]+/g, '_')}_squad.png`;
-  const file = new File([blob], fileName, { type: 'image/png' });
-  const text = `${team.name} – Final Squad (${squad.length} players)`;
-  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-  if (nav.share && nav.canShare?.({ files: [file] })) {
-    try {
-      await nav.share({ files: [file], title: text, text });
-      return;
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return;
-    }
-  }
-  // Desktop fallback: download image, then open WhatsApp so it can be attached.
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 };

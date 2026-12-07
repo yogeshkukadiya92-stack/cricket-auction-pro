@@ -3,14 +3,16 @@ import { PageHead } from '../ui/kit';
 import { formatAuctionPrice } from '../utils/currency';
 import React from 'react';
 import { Player, Team, AuctionRules } from '../types';
-import { Camera, Printer, Trophy, Users, Wallet, Zap, Shield, Sparkles, FileSpreadsheet, Download, Share2, Loader2 } from 'lucide-react';
+import { Camera, Printer, Trophy, FileSpreadsheet, Share2 } from 'lucide-react';
 import { TeamLogo } from './TeamLogo';
-import { shareTeamSquadImage } from '../utils/teamSquadImage';
+import { SquadShareDialog } from './SquadShareDialog';
 
 interface SquadSummaryViewProps {
   teams: Team[];
   players: Player[];
   rules: AuctionRules;
+  tournamentName: string;
+  season: string;
   onOpenPoster?: (player: Player, team: Team, price: number) => void;
 }
 
@@ -18,23 +20,15 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
   teams,
   players,
   rules,
+  tournamentName,
+  season,
   onOpenPoster,
 }) => {
   const formatPrice = (val: number) => {
     return formatAuctionPrice(val, rules.currency);
   };
 
-  const [sharingId, setSharingId] = React.useState<string | null>(null);
-  const handleShareTeam = async (team: Team, squad: Player[]) => {
-    setSharingId(team.id);
-    try {
-      await shareTeamSquadImage(team, squad, formatPrice);
-    } catch (e) {
-      alert('Could not create team image. Please try again.');
-    } finally {
-      setSharingId(null);
-    }
-  };
+  const [sharingTeam, setSharingTeam] = React.useState<Team | null>(null);
 
   const soldPlayers = players.filter((p) => p.status === 'SOLD');
   const topBuys = [...soldPlayers].sort((a, b) => (b.soldPrice || 0) - (a.soldPrice || 0)).slice(0, 4);
@@ -100,7 +94,7 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
       {/* Teams Squad Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {teams.map((team) => {
-          const squad = players.filter((p) => p.soldToTeamId === team.id);
+          const squad = soldPlayers.filter((p) => p.soldToTeamId === team.id);
           const totalSpent = team.totalPurse - team.remainingPurse;
 
           return (
@@ -122,12 +116,12 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
                   </div>
                   <div className="flex items-center gap-2 print:hidden">
                     <button
-                      onClick={() => handleShareTeam(team, squad)}
-                      disabled={sharingId === team.id || squad.length === 0}
-                      title="Share squad image on WhatsApp"
+                      onClick={() => setSharingTeam(team)}
+                      disabled={squad.length === 0}
+                      title="Share squad banner and message on WhatsApp"
                       className="flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-[#25D366]/15 text-[#25D366] border border-[#25D366]/30 hover:bg-[#25D366]/25 disabled:opacity-40"
                     >
-                      {sharingId === team.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Share2 className="w-3.5 h-3.5" />}
+                      <Share2 className="w-3.5 h-3.5" />
                       WhatsApp
                     </button>
                     <span className="text-xs font-mono font-bold px-2 py-1 rounded bg-white/5 text-slate-300">
@@ -205,6 +199,16 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
           );
         })}
       </div>
+      {sharingTeam && (
+        <SquadShareDialog
+          team={sharingTeam}
+          squad={soldPlayers.filter((p) => p.soldToTeamId === sharingTeam.id)}
+          tournamentName={tournamentName}
+          season={season}
+          currency={rules.currency}
+          onClose={() => setSharingTeam(null)}
+        />
+      )}
     </div>
   );
 };

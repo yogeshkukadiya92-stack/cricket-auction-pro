@@ -1233,6 +1233,9 @@ function AppContent() {
 
         {viewMode === 'SQUADS' && (
           <SquadSummaryView
+            key={activeTournamentId}
+            tournamentName={tournament.name}
+            season={tournament.season}
             teams={activeTeams}
             players={activePlayers}
             rules={rules}
