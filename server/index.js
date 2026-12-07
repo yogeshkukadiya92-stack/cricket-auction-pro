@@ -284,12 +284,33 @@ app.post('/api/tournaments/:id/player-profile', requireUser, limit, async (req, 
 
 app.get('/api/tournaments/:id/players/:playerId/history', requireUser, async (req, res) => {
   if (!await owns(req.params.id, req.user.id)) return bad(res, 404, 'Tournament not found');
+  res.set('Cache-Control', 'no-store');
   const result = await pool.query('SELECT data FROM players WHERE tournament_id=$1 AND id=$2', [req.params.id, req.params.playerId]);
   const mobile = normalizeMobile(result.rows[0]?.data.mobile);
   if (!mobile) return res.json({ history: [] });
-  const rows = await pool.query("SELECT p.data,t.data AS tournament,tm.data AS team FROM players p JOIN tournaments t ON t.id=p.tournament_id LEFT JOIN teams tm ON tm.tournament_id=p.tournament_id AND tm.id=p.data->>'soldToTeamId' WHERE p.data->>'status'='SOLD' AND p.tournament_id<>$1 AND p.data->>'mobile'=$2", [req.params.id, mobile]);
-  res.set('Cache-Control', 'no-store');
-  res.json({ history: rows.rows.filter(r => normalizeMobile(r.data.mobile) === mobile).map(r => ({ tournament: r.tournament.name, season: r.tournament.season, team: r.team?.name || '', price: r.data.soldPrice, currency: r.tournament.rules?.currency || 'INR' })) });
+
+  const rows = await pool.query(`
+    SELECT p.id AS player_id, p.tournament_id, p.data->>'status' AS status,
+           p.data->'soldPrice' AS price, t.data->>'name' AS tournament,
+           t.data->>'season' AS season, t.data->'rules'->>'currency' AS currency,
+           tm.data->>'name' AS team
+    FROM players p
+    JOIN tournaments t ON t.id=p.tournament_id
+    LEFT JOIN teams tm ON tm.tournament_id=p.tournament_id AND tm.id=p.data->>'soldToTeamId'
+    WHERE p.data->>'mobile'=$2 AND p.tournament_id<>$1 AND p.data->>'status' IN ('SOLD', 'UNSOLD')
+    ORDER BY t.data->>'year' DESC NULLS LAST, t.data->>'startDate' DESC NULLS LAST, t.id, p.id
+  `, [req.params.id, mobile]);
+
+  res.json({ history: rows.rows.map(row => ({
+    playerId: row.player_id,
+    tournamentId: row.tournament_id,
+    tournament: row.tournament,
+    season: row.season,
+    status: row.status,
+    team: row.status === 'SOLD' ? row.team : null,
+    price: row.status === 'SOLD' && Number.isFinite(row.price) && row.price > 0 ? row.price : null,
+    currency: row.currency || 'INR',
+  })) });
 });
 
 registerPlayerCorrectionRoutes(app, { pool, requireUser, owns });
