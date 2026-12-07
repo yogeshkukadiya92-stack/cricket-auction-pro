@@ -1,10 +1,11 @@
+import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { createHash } from 'node:crypto';
 import { prepareConditionalJson, sendPreparedJson } from './conditionalJson.js';
 import { publicProjection, publicImageProjection, publicImageUrl } from './publicDirectoryRoutes.js';
 
-const tournamentFields = ['id','name','season','year','city','ground','status','rules','registrationOpen'];
+const tournamentFields = ['id','name','season','year','city','ground','status','rules','registrationOpen','defaultBasePrice'];
 const teamFields = ['id','name','shortCode','colorHex','totalPurse','remainingPurse'];
-const playerFields = ['id','name','role','status','soldToTeamId','soldPrice','basePrice','category','lotOrder','battingStyle','bowlingStyle','stats','battingScore','approvalStatus'];
+const playerFields = ['id','name','role','status','soldToTeamId','soldPrice','basePrice','usesTournamentBasePrice','category','lotOrder','battingStyle','bowlingStyle','stats','battingScore','approvalStatus'];
 
 export function registerPublicSummaryRoutes(app, { pool }) {
   const snapshots = new Map();
@@ -40,8 +41,8 @@ export function registerPublicSummaryRoutes(app, { pool }) {
   for (const row of playerRows.rows) row.data.photoUrl = publicImageUrl(row, `${root}/${encodeURIComponent(row.data.id)}/photo`);
   for (const row of teamRows.rows) row.data.logo = publicImageUrl(row, `${root}/teams/${encodeURIComponent(row.data.id)}/logo`);
   const teams = teamRows.rows.map(({ data: t }) => ({ id: t.id, name: t.name, shortCode: t.shortCode, logo: t.logo, colorHex: t.colorHex, totalPurse: t.totalPurse, remainingPurse: t.remainingPurse }));
-  const players = playerRows.rows.filter(({ data: p }) => !p.approvalStatus || p.approvalStatus === 'APPROVED').map(({ data: p }) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, role: p.role, status: p.status, soldToTeamId: p.soldToTeamId, soldPrice: p.soldPrice, basePrice: p.basePrice, category: p.category, lotOrder: p.lotOrder, battingStyle: p.battingStyle, bowlingStyle: p.bowlingStyle, battingScore: p.battingScore, stats: p.stats || { matches: 0, runs: 0, wickets: 0, strikeRate: 0 } }));
-  const registrationPlayers = playerRows.rows.map(({ data: p }) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, role: p.role, approvalStatus: p.approvalStatus || 'APPROVED', status: p.status, basePrice: p.basePrice, soldPrice: p.soldPrice, soldToTeamId: p.soldToTeamId }));
+  const players = playerRows.rows.filter(({ data: p }) => !p.approvalStatus || p.approvalStatus === 'APPROVED').map(({ data: p }) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, role: p.role, status: p.status, soldToTeamId: p.soldToTeamId, soldPrice: p.soldPrice, basePrice: getAuctionBasePrice(p, tournament.defaultBasePrice), category: p.category, lotOrder: p.lotOrder, battingStyle: p.battingStyle, bowlingStyle: p.bowlingStyle, battingScore: p.battingScore, stats: p.stats || { matches: 0, runs: 0, wickets: 0, strikeRate: 0 } }));
+  const registrationPlayers = playerRows.rows.map(({ data: p }) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, role: p.role, approvalStatus: p.approvalStatus || 'APPROVED', status: p.status, basePrice: getAuctionBasePrice(p, tournament.defaultBasePrice), soldPrice: p.soldPrice, soldToTeamId: p.soldToTeamId }));
   const registrationStats = { total: playerRows.rows.length, pending: registrationPlayers.filter(p => p.approvalStatus === 'PENDING').length, approved: players.length, rejected: registrationPlayers.filter(p => p.approvalStatus === 'REJECTED').length };
   const state = liveRows.rows[0]?.data || {};
   const roster = { tournament, teams, players, registrationPlayers, registrationStats };

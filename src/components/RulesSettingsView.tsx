@@ -5,8 +5,8 @@ import { ask, Hint, notify, PageHead } from '../ui/kit';
 
 interface RulesSettingsViewProps {
   rules: AuctionRules;
-  defaultBidIncrement?: number;
-  onUpdateRules: (newRules: AuctionRules) => void;
+  defaultBasePrice?: number;
+  onUpdateRules: (newRules: AuctionRules, basePrice: number) => void;
   onResetAuction: () => void;
 }
 
@@ -14,21 +14,22 @@ const currencies: { value: CurrencyType; label: string }[] = [
   { value: 'INR', label: '₹ Rupee' }, { value: 'LAKHS', label: '₹ Lakh' }, { value: 'POINTS', label: 'Points' }, { value: 'USD', label: '$ Dollar' },
 ];
 
-export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onUpdateRules, defaultBidIncrement = 20000, onResetAuction }) => {
+export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onUpdateRules, defaultBasePrice = 20000, onResetAuction }) => {
+  const [basePrice, setBasePrice] = useState(defaultBasePrice);
   const [purse, setPurse] = useState(rules.pursePerTeam);
   const [minPlayers, setMinPlayers] = useState(rules.minPlayersPerTeam);
   const [maxPlayers, setMaxPlayers] = useState(rules.maxPlayersPerTeam);
   const [currency, setCurrency] = useState<CurrencyType>(rules.currency);
   const [timerSeconds, setTimerSeconds] = useState(rules.timerSeconds);
-  const [bidIncrement, setBidIncrement] = useState(rules.bidIncrement || defaultBidIncrement);
-  const [minimumPlayerReserve, setMinimumPlayerReserve] = useState(rules.minimumPlayerReserve || defaultBidIncrement);
+  const [bidIncrement, setBidIncrement] = useState(rules.bidIncrement || defaultBasePrice);
+  const [minimumPlayerReserve, setMinimumPlayerReserve] = useState(rules.minimumPlayerReserve || defaultBasePrice);
   const [saved, setSaved] = useState(false);
 
   const handleSave = (event: React.FormEvent) => {
     event.preventDefault();
     if (minPlayers < 1 || maxPlayers < minPlayers) { notify('Maximum squad must be at least the minimum.', 'warn'); return; }
-    if (purse <= 0 || timerSeconds < 1 || bidIncrement <= 0 || !Number.isSafeInteger(minimumPlayerReserve) || minimumPlayerReserve <= 0) { notify('All amounts must be above zero.', 'warn'); return; }
-    onUpdateRules({ ...rules, bidIncrement, minimumPlayerReserve, pursePerTeam: purse, minPlayersPerTeam: minPlayers, maxPlayersPerTeam: maxPlayers, currency, timerSeconds });
+    if (!Number.isSafeInteger(basePrice) || basePrice <= 0 || purse <= 0 || timerSeconds < 1 || bidIncrement <= 0 || !Number.isSafeInteger(minimumPlayerReserve) || minimumPlayerReserve <= 0) { notify('All amounts must be above zero.', 'warn'); return; }
+    onUpdateRules({ ...rules, bidIncrement, minimumPlayerReserve, pursePerTeam: purse, minPlayersPerTeam: minPlayers, maxPlayersPerTeam: maxPlayers, currency, timerSeconds }, basePrice);
     setSaved(true);
     window.setTimeout(() => setSaved(false), 2000);
   };
@@ -57,6 +58,7 @@ export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onU
           {number('Max squad', maxPlayers, setMaxPlayers)}
           {number('Timer (sec)', timerSeconds, setTimerSeconds)}
         </div>
+        {number('Minimum base price', basePrice, setBasePrice, 'Starting bid for players using the tournament price. Higher player prices and accelerated-round discounts still apply.')}
         {number('Keep per empty squad slot', minimumPlayerReserve, setMinimumPlayerReserve, 'Money a team must keep for each player it still needs to reach the minimum squad. Maximum bid = purse left minus this amount.')}
         <button type="submit" className="btn btn-primary w-full min-h-12 text-base">{saved ? <Check className="w-5 h-5" /> : <Save className="w-5 h-5" />}{saved ? 'Saved' : 'Save rules'}</button>
       </form>

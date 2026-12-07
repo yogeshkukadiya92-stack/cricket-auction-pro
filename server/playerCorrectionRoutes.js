@@ -8,15 +8,16 @@ export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns })
 app.put('/api/tournaments/:id/players/:playerId/batting-score', requireUser, async (req, res) => {
   const { id, playerId } = req.params;
   if (!await owns(id, req.user.id)) return res.status(404).json({ error: 'Tournament not found' });
-  const { matches, runs, average, strikeRate } = req.body || {};
-  if (![matches, runs].every(n => Number.isSafeInteger(n) && n >= 0)
+  const { matches, runs, wickets, average, strikeRate } = req.body || {};
+  const counts = wickets == null ? [matches, runs] : [matches, runs, wickets];
+  if (!counts.every(n => Number.isSafeInteger(n) && n >= 0)
       || ![average, strikeRate].every(n => n === null || (Number.isFinite(n) && n >= 0))) {
-    return res.status(400).json({ error: 'Enter valid batting figures' });
+    return res.status(400).json({ error: 'Enter valid tournament scores' });
   }
-  const score = { matches, runs, average, strikeRate };
-  const result = await pool.query("UPDATE players SET data=jsonb_set(data,'{battingScore}',$3::jsonb) WHERE tournament_id=$1 AND id=$2", [id, playerId, JSON.stringify(score)]);
+  const score = { matches, runs, wickets, average, strikeRate };
+  const result = await pool.query("UPDATE players SET data=jsonb_set(data,'{battingScore}',COALESCE(NULLIF(data->'battingScore','null'::jsonb),'{}'::jsonb) || $3::jsonb) WHERE tournament_id=$1 AND id=$2 RETURNING data->'battingScore' AS score", [id, playerId, JSON.stringify(score)]);
   if (!result.rowCount) return res.status(404).json({ error: 'Player not found' });
-  res.json({ score });
+  res.json({ score: result.rows[0].score });
 });
 
 app.get('/api/tournaments/:id/deleted-players', requireUser, async (req, res) => {

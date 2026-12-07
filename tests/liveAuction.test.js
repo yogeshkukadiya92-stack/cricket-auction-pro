@@ -6,6 +6,7 @@ import { registerAuctionRoutes } from '../server/auctionRoutes.js';
 test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall and reset', async t => {
   let players = [{ id:'p2',tournamentId:'t1',name:'Player Two',status:'AVAILABLE',basePrice:100,lotOrder:2 },{ id:'p1',tournamentId:'t1',name:'Player One',status:'AVAILABLE',basePrice:100,photoUrl:'/one.png',lotOrder:1 }];
   let teams = [{ id:'k11',tournamentId:'t1',name:'Karma 11',totalPurse:1000,remainingPurse:1000 }];
+  let tournamentBasePrice = 100;
   let state = {}; const rules = { minPlayersPerTeam:2,maxPlayersPerTeam:2,minimumPlayerReserve:100 };
   const pool = { connect: async () => {
     let before;
@@ -13,7 +14,7 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
       if(sql==='BEGIN'){before=structuredClone({players,teams,state});return{rows:[]};}
       if(sql==='COMMIT')return{rows:[]};
       if(sql==='ROLLBACK'){({players,teams,state}=before);return{rows:[]};}
-      if(sql.includes("data->'rules'"))return{rows:[{rules}]};
+      if(sql.includes("data->'rules'"))return{rows:[{rules, base_price:tournamentBasePrice}]};
       if(sql.includes("AS approval FROM players"))return{rows:players.filter(p=>p.id===values[1]).map(p=>({status:p.status,approval:p.approvalStatus}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM players'))return{rows:players.map(data=>({data:structuredClone(data)}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.map(data=>({data:structuredClone(data)}))};
@@ -33,12 +34,28 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   const command=async(action,extra={})=>{const response=await fetch(`http://127.0.0.1:${server.address().port}/api/tournaments/t1/auction`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,playerId:state.currentPlayerId,...extra})});return{status:response.status,data:await response.json()};};
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:error.message}));
   assert.equal((await command('SELECT',{playerId:'p1'})).status,200);
+  tournamentBasePrice = 500;
+  assert.equal((await command('BID', { teamId: 'k11', amount: 100 })).status, 409);
+  assert.equal((await command('BID', { teamId: 'k11', amount: 500 })).status, 200);
+  await command('UNDO');
+  tournamentBasePrice = 100;
   assert.equal((await command('BID',{teamId:'k11',amount:100})).status,200);
   assert.equal((await command('SELECT',{playerId:'p1'})).data.liveState.currentBid,100,'Clicking the selected lot preserves bids');
   assert.equal((await command('SELECT',{playerId:'p2'})).status,409);
   assert.equal((await command('ACCELERATE',{discountPercent:50})).status,409);
   assert.equal((await command('BID',{teamId:'k11',amount:950})).status,409,'Squad reserve enforced');
-  await command('BID',{teamId:'k11',amount:200});await command('UNDO');assert.equal(state.currentBid,100);
+  const raises = {
+    revision: state.revision,
+    bids: [150, 200].map(amount => ({ id: `bid-${amount}`, playerId: 'p1', teamId: 'k11', amount })),
+  };
+  assert.equal((await command('BID_BATCH', raises)).status, 200);
+  assert.equal((await command('BID_BATCH', raises)).status, 200);
+  assert.deepEqual(state.bidsHistory.map(bid => bid.amount), [200, 150, 100]);
+  await command('UNDO');
+  assert.equal(state.currentBid, 150);
+  assert.equal(state.leadingTeam.id, 'k11');
+  await command('UNDO');
+  assert.equal(state.currentBid, 100);
   assert.equal((await command('SOLD',{teamId:'k11',amount:100})).status,200);
   assert.equal(teams[0].remainingPurse,900);assert.equal(players.find(p=>p.id==='p1').status,'SOLD');assert.equal(state.currentPlayerId,'p2','The next lot follows lot order');
   assert.equal((await command('SOLD',{playerId:'p1',teamId:'k11',amount:100})).status,409);assert.equal(teams[0].remainingPurse,900);

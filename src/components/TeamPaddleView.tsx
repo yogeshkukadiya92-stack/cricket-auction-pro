@@ -26,7 +26,7 @@ export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, curren
 
   const price = (value: number) => formatAuctionPrice(value, rules.currency);
   const squad = allPlayers.filter((p) => p.status === 'SOLD' && p.soldToTeamId === team.id);
-  const nextBid = currentBid === 0 ? currentPlayer?.basePrice || 0 : currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000);
+  const nextBid = currentBid === 0 ? currentPlayer?.basePrice || 0 : Math.max(currentPlayer?.basePrice || 0, currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000));
   const budget = getBidBudget(team, allPlayers, withSlotReserve(rules, currentPlayer?.basePrice));
   const biddable = !!currentPlayer && ['AVAILABLE', 'IN_AUCTION'].includes(currentPlayer.status) && !budget.squadComplete && nextBid <= budget.maxBid;
   const leading = leadingTeam?.id === team.id;

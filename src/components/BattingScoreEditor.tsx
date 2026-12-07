@@ -3,7 +3,7 @@ import type { BattingScore, Player } from '../types';
 
 const fields = [
   ['matches', 'Matches played'], ['runs', 'Total runs'],
-  ['average', 'Batting average'], ['strikeRate', 'Strike rate'],
+  ['wickets', 'Wickets'], ['average', 'Batting average'], ['strikeRate', 'Strike rate'],
 ] as const;
 
 export function BattingScoreEditor({ player, onSave }: {
@@ -23,7 +23,13 @@ export function BattingScoreEditor({ player, onSave }: {
       setSaving(true);
       setMessage('');
       try {
-        await onSave(player.id, { matches: Number(data.get('matches')), runs: Number(data.get('runs')), average: optional('average'), strikeRate: optional('strikeRate') });
+        await onSave(player.id, {
+          matches: Number(data.get('matches')),
+          runs: Number(data.get('runs')),
+          wickets: optional('wickets'),
+          average: optional('average'),
+          strikeRate: optional('strikeRate'),
+        });
         setOpen(false);
         setMessage('Score saved');
       } catch (error) {
@@ -33,10 +39,11 @@ export function BattingScoreEditor({ player, onSave }: {
       }
     }}>
       {fields.map(([key, label]) => {
-        const count = key === 'matches' || key === 'runs';
+        const required = key === 'matches' || key === 'runs';
+        const count = required || key === 'wickets';
         return <label key={key} className="block text-xs">{label}
           <input className="field" type="number" name={key} min="0" step={count ? 1 : 'any'}
-            required={count} disabled={saving} defaultValue={player.battingScore?.[key] ?? ''} />
+            required={required} disabled={saving} defaultValue={player.battingScore?.[key] ?? ''} />
         </label>;
       })}
       <button className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save score'}</button>

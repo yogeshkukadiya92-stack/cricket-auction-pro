@@ -178,6 +178,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       role,
       category,
       basePrice: Number(basePrice),
+      usesTournamentBasePrice: basePrice === defaultBasePrice,
       battingStyle,
       bowlingStyle,
       stats: {
@@ -232,7 +233,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
             { label: 'Download Excel', icon: Download, disabled: exportBusy, onClick: () => { void runExport(); } },
             { label: 'Download photos (ZIP)', icon: Download, disabled: exportBusy, onClick: () => { void runExport(true); } },
           ]} />
-          <button onClick={() => setIsAddModalOpen(true)} className="btn btn-primary"><Plus className="w-4 h-4" />Add player</button>
+          <button onClick={() => { setBasePrice(defaultBasePrice); setIsAddModalOpen(true); }} className="btn btn-primary"><Plus className="w-4 h-4" />Add player</button>
         </>}
       />
       {deleteError && <p role="alert" className="text-sm text-red-300">{deleteError}</p>}
@@ -253,7 +254,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
 
       {filteredPlayers.length === 0 ? (
         <Empty icon={Users} title={players.length ? 'No match' : 'No players yet'} actions={!players.length && <>
-          <button onClick={() => setIsAddModalOpen(true)} className="btn btn-primary"><Plus className="w-4 h-4" />Add player</button>
+          <button onClick={() => { setBasePrice(defaultBasePrice); setIsAddModalOpen(true); }} className="btn btn-primary"><Plus className="w-4 h-4" />Add player</button>
           {onOpenBulkUpload && <button onClick={onOpenBulkUpload} className="btn btn-ghost"><FileUp className="w-4 h-4" />Import Excel</button>}
           <button onClick={() => { void copyText(publicLink('register', tournamentId), 'Sign-up link copied'); }} className="btn btn-ghost"><Link className="w-4 h-4" />Copy sign-up link</button>
         </>} />

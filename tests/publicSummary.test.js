@@ -13,7 +13,7 @@ test('summary keeps live state and totals exact while excluding embedded images 
     for (const field of ['mobile', 'email', 'paymentScreenshotUrl', 'customData', 'paymentUtr', 'photoUrl', 'logo', 'logoUrl']) {
       assert.ok(!sql.includes(`data->'${field}'`), `No raw ${field} in projected data`);
     }
-    if (sql.includes('FROM tournaments')) return { rowCount: 1, rows: [{ data: { id: 't1', name: 'League', rules: { currency: 'INR' } }, uploaded_image: true }] };
+    if (sql.includes('FROM tournaments')) return { rowCount: 1, rows: [{ data: { id: 't1', name: 'League', defaultBasePrice: 100000, rules: { currency: 'INR' } }, uploaded_image: true }] };
     if (sql.includes('FROM teams')) return { rows: [{ data: { id: 'team1', name: 'Team', remainingPurse: 75000 }, uploaded_image: true }] };
     return { rows: Array.from({ length: 35 }, (_, i) => ({ data: { id: `p${i}`, name: `Player ${i}`, role: 'BATSMAN', approvalStatus: 'APPROVED', status: i === 0 ? 'IN_AUCTION' : 'AVAILABLE', basePrice: 20000 }, uploaded_image: true })) };
   } };
@@ -29,6 +29,7 @@ test('summary keeps live state and totals exact while excluding embedded images 
   assert.ok(!text.includes('base64'));
   const data = JSON.parse(text);
   assert.equal(data.players.length, 35);
+  assert.equal(data.players[0].basePrice, 100000);
   assert.equal(data.registrationStats.total, 35);
   assert.equal(data.liveState.currentBid, 25000);
   assert.equal(data.liveState.lastEvent.player.photoUrl, data.players[0].photoUrl);

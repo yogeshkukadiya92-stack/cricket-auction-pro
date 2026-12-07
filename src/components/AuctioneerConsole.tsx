@@ -71,7 +71,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   useEffect(() => { setMultiplier(1); setCustom(''); setCustomOpen(false); }, [currentPlayer?.id]);
 
   const customAmount = customOpen && custom ? Number(custom) : 0;
-  const nextBid = customOpen ? customAmount : currentBid > 0 ? currentBid + baseStep * multiplier : currentPlayer?.basePrice || 0;
+  const nextBid = customOpen ? customAmount : currentBid > 0 ? Math.max(currentPlayer?.basePrice || 0, currentBid + baseStep * multiplier) : currentPlayer?.basePrice || 0;
   const hasBid = currentBid > 0 && !!leadingTeam;
   const locked = busy || !!isSold || !!isUnsold;
 
@@ -83,7 +83,6 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   const maxReached = !!currentPlayer && currentBid > 0 && nextBid > highestMax;
   const blockReason = (team: Team) => {
     const budget = budgets.get(team.id)!;
-    if (leadingTeam?.id === team.id) return 'Leading';
     if (budget.squadComplete) return 'Squad full';
     if (nextBid > budget.maxBid) return 'Over limit';
     return '';
@@ -190,9 +189,9 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
           {allTeams.map((team, index) => {
             const budget = budgets.get(team.id)!;
             const reason = blockReason(team);
-            const leading = reason === 'Leading';
+            const leading = leadingTeam?.id === team.id;
             return <button key={team.id} onClick={() => bid(team)} disabled={locked || (!!reason && reason !== 'Over limit')} aria-label={`Bid ${price(nextBid)} for ${team.name}`}
-              className={`relative tile text-left p-3 min-h-[104px] transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px ${leading ? '!border-gold-400 disabled:opacity-100' : 'disabled:opacity-40'}`}>
+              className={`relative tile text-left p-3 min-h-[104px] transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px disabled:opacity-40 ${leading ? '!border-gold-400' : ''}`}>
               <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: team.colorHex }} />
               <span className="flex items-center gap-2 pl-1.5">
                 <TeamLogo logo={team.logo} name={team.name} className="w-8 h-8 text-2xl" />
@@ -200,7 +199,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
                 {index < 9 && <kbd className="hidden lg:block ml-auto caption text-[11px] font-bold text-slate-500">{index + 1}</kbd>}
               </span>
               <span className="mt-2 block pl-1.5 text-xs text-slate-400">Left <strong className="font-bold text-slate-100">{price(team.remainingPurse)}</strong></span>
-              <span className="block pl-1.5 text-xs text-slate-400">{reason && !leading ? <strong className="font-bold text-amber-300">{reason}</strong> : leading ? <strong className="font-bold text-gold-400">Leading</strong> : <>Max {price(budget.maxBid)}</>} · {budget.bought}/{rules.maxPlayersPerTeam}</span>
+              <span className="block pl-1.5 text-xs text-slate-400">{reason ? <strong className="font-bold text-amber-300">{reason}</strong> : leading ? <strong className="font-bold text-gold-400">Leading</strong> : <>Max {price(budget.maxBid)}</>} · {budget.bought}/{rules.maxPlayersPerTeam}</span>
             </button>;
           })}
         </section>

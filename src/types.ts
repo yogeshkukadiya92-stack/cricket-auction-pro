@@ -36,6 +36,7 @@ export interface PlayerStats {
 export interface BattingScore {
   matches: number;
   runs: number;
+  wickets?: number | null;
   average: number | null;
   strikeRate: number | null;
 }
@@ -53,6 +54,7 @@ export interface Player {
   battingStyle: string;
   bowlingStyle: string;
   basePrice: number;
+  usesTournamentBasePrice?: boolean;
   category: PlayerCategory;
   stats: PlayerStats;
   status: PlayerStatus;

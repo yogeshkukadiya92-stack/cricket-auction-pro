@@ -1,98 +1,77 @@
-/**
- * Service Worker for Cricket Auction Pro
- * 
- * Provides instant app shell loading on 2G / offline / spotty connections:
- * - Caches HTML, CSS, JS, fonts, and static assets
- * - API requests (/api/*) are handled directly by IndexedDB + Local-First Sync Engine
- */
+const CACHE_PREFIX = 'cricket-auction-pro-shell-';
+const CACHE_NAME = CACHE_PREFIX + 'v5';
+const SHELL_URL = '/index.html';
+const NAVIGATION_TIMEOUT = 1500;
+const builtAsset = /^\/assets\/[^/]+-[\w-]{8,}\.(?:js|css|woff2?|svg|png|webp|avif)$/;
 
-const CACHE_NAME = 'cricket-auction-pro-shell-v4';
+async function storeShell(cache, response) {
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return;
+  const html = await response.clone().text();
+  const assets = [...new Set(Array.from(html.matchAll(/(?:src|href)="([^"]+)"/g), match => match[1]).filter(url => builtAsset.test(url)))];
+  if (!assets.some(url => url.endsWith('.js'))) return;
+  const existing = await Promise.all(assets.map(url => cache.match(url)));
+  const missing = assets.filter((_, index) => !existing[index]);
+  if (missing.length) await cache.addAll(missing);
+  await cache.put(SHELL_URL, response);
+}
 
-const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
-];
-
-self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch((err) => {
-        console.warn('[SW] Pre-caching non-fatal warning:', err);
-      });
-    })
-  );
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const response = await fetch(SHELL_URL, { cache: 'no-cache' });
+    await storeShell(cache, response);
+  })());
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-  // 1. Skip /api/ requests: these are managed by our Local-First Database & Resilient Sync Manager
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
-    return;
-  }
-
-  // 2. Navigation requests: Stale-While-Revalidate with offline fallback
-  if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          return response;
-        })
-        .catch(() => {
-          return caches.match('/index.html').then(cached => cached || caches.match('/'));
-        })
-    );
-    return;
-  }
-
-  // Vite fingerprints these assets. Reuse the cached build without a network request.
-  if (/^\/assets\/[^/]+-[\w-]{8,}\.(?:js|css)$/.test(url.pathname)) {
+  if (request.mode === 'navigate') {
+    const cache = caches.open(CACHE_NAME).catch(() => null);
+    const network = fetch(request);
+    // Continue refreshing the cache even when this navigation uses the offline shell.
+    event.waitUntil(Promise.all([network.then(response => response.clone()), cache])
+      .then(([response, opened]) => opened && storeShell(opened, response)).catch(() => {}));
     event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(event.request);
-      if (cached) return cached;
-      const response = await fetch(event.request);
-      if (response.ok && response.type === 'basic') {
-        await cache.put(event.request, response.clone()).catch(() => {});
+      const opened = await cache;
+      const fallback = await opened?.match(SHELL_URL).catch(() => undefined);
+      if (!fallback) return network;
+      let timer;
+      try {
+        const response = await Promise.race([
+          network,
+          new Promise(resolve => { timer = setTimeout(resolve, NAVIGATION_TIMEOUT); }),
+        ]);
+        return response && response.status < 500 ? response : fallback;
+      } catch {
+        return fallback;
+      } finally {
+        clearTimeout(timer);
       }
-      return response;
     })());
     return;
   }
 
-  // 3. Static assets (JS, CSS, fonts, SVG): Stale-While-Revalidate
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse);
-
-      return cachedResponse || fetchPromise;
-    })
-  );
+  if (builtAsset.test(url.pathname) || url.pathname === '/player-placeholder.svg') {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME).catch(() => null);
+      const cached = await cache?.match(request).catch(() => undefined);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
+        await cache?.put(request, response.clone()).catch(() => {});
+      }
+      return response;
+    })());
+  }
 });

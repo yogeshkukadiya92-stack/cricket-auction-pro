@@ -11,8 +11,10 @@ export async function loadSnapshot<T>(key: string, fetchData: () => Promise<T>):
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status && status < 500) throw error;
-    const cached = sessionStorage.getItem(key);
-    if (!cached) throw error;
-    return JSON.parse(cached);
+    try {
+      const cached = sessionStorage.getItem(key);
+      if (cached) return JSON.parse(cached);
+    } catch { /* Report the original request failure if storage is unavailable. */ }
+    throw error;
   }
 }

@@ -1,6 +1,7 @@
 import { patchAuctionPlayers, patchAuctionTeams } from './auctionPatches.js';
 import { mediaColumns, projectMedia, compactLiveState } from './recordMedia.js';
 import { randomUUID } from 'node:crypto';
+import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { getBidBudget, withSlotReserve } from '../shared/auctionBudget.js';
 
 export function registerAuctionRoutes(app, { pool, requireUser, owns }) {
@@ -35,6 +36,9 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
     let players = playerRows.rows.map(row => projectMedia('players', row)).sort((a, b) => (a.lotOrder || 0) - (b.lotOrder || 0)), teams = teamRows.rows.map(row => projectMedia('teams', row));
     const body = req.body || {};
     const fail = message => { throw Object.assign(new Error(message), { status: 409 }); };
+    const settings = await client.query("SELECT data->'rules' AS rules, (data->'defaultBasePrice') AS base_price FROM tournaments WHERE id=$1", [req.params.id]);
+    const rules = settings.rows[0]?.rules || {};
+    const tournamentBasePrice = settings.rows[0]?.base_price;
     const eligible = p => p && (!p.approvalStatus || p.approvalStatus === 'APPROVED') && ['AVAILABLE','IN_AUCTION'].includes(p.status);
     if (['SELECT', 'ACCELERATE'].includes(body.action) && state.currentBid > 0 && (body.action !== 'SELECT' || body.playerId !== state.currentPlayerId)) fail('Finish or undo the current bidding before switching players or starting another round');
     if (body.action === 'SELECT' && body.playerId === state.currentPlayerId) {
@@ -48,8 +52,10 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
       // Discount from the original price, so repeat rounds do not compound and a reset can undo them.
       players = players.map(p => {
         if (!recalledIds.has(p.id)) return p;
-        const originalBasePrice = p.originalBasePrice ?? p.basePrice, originalCategory = p.originalCategory ?? p.category;
-        return { ...p, originalBasePrice, originalCategory, status: 'AVAILABLE', category: 'ACCELERATED', basePrice: Math.max(0, Math.round(originalBasePrice * (1 - discount / 100))) };
+        const originalBasePrice = p.originalBasePrice ?? p.basePrice;
+        const originalCategory = p.originalCategory ?? p.category;
+        const basePrice = getAuctionBasePrice({ ...p, basePrice: originalBasePrice, category: p.originalCategory }, tournamentBasePrice);
+        return { ...p, originalBasePrice, originalCategory, status: 'AVAILABLE', category: 'ACCELERATED', basePrice: Math.max(0, Math.round(basePrice * (1 - discount / 100))) };
       });
       await patchAuctionPlayers(client, req.params.id, players.filter(p => recalledIds.has(p.id)));
       state = { currentPlayerId: recalled[0].id, currentBid: 0, leadingTeam: null, bidsHistory: [] };
@@ -84,8 +90,7 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
     } else {
       const player = players.find(p => p.id === state.currentPlayerId);
       if (!eligible(player) || body.playerId !== player.id) fail('Auction lot changed; refresh and try again');
-      const settings = await client.query("SELECT data->'rules' AS rules FROM tournaments WHERE id=$1", [req.params.id]);
-      const rules = settings.rows[0]?.rules || {};
+      const basePrice = getAuctionBasePrice(player, tournamentBasePrice);
       if (body.action === 'BID' || body.action === 'BID_BATCH') {
         const batch = body.action === 'BID_BATCH';
         const entries = batch ? body.bids : [body];
@@ -99,8 +104,8 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
           if (batch && (typeof entry.id !== 'string' || entry.playerId !== player.id)) fail('Invalid queued bid');
           const team = teams.find(t => t.id === entry.teamId);
           const amount = entry.amount;
-          if (!team || !Number.isFinite(amount) || amount < player.basePrice || amount <= state.currentBid) fail('Bid must exceed the current bid and meet the base price');
-          const budget = getBidBudget(team, players, withSlotReserve(rules, player.basePrice));
+          if (!team || !Number.isFinite(amount) || amount < basePrice || amount <= state.currentBid) fail('Bid must exceed the current bid and meet the base price');
+          const budget = getBidBudget(team, players, withSlotReserve(rules, basePrice));
           if (budget.squadComplete) fail(`Squad complete — ${team.name} has reached the maximum of ${rules.maxPlayersPerTeam || 15} players`);
           if (amount > budget.maxBid) fail(`Maximum bid reached. Maximum bid is ${budget.maxBid}; ${budget.reserve} must remain reserved for the squad`);
           if (players.filter(p => p.status === 'SOLD' && p.soldToTeamId === team.id).length >= (rules.maxPlayersPerTeam || 15)) fail('Squad complete — no further players or bids allowed');
@@ -114,7 +119,7 @@ app.post('/api/tournaments/:id/auction', requireUser, async (req, res) => {
         if (body.action === 'SOLD') {
           const winner = teams.find(t => t.id === state.leadingTeam?.id);
           if (!winner || !state.currentBid || body.amount !== state.currentBid || body.teamId !== winner.id) fail('Winning bid changed; review it before marking sold');
-          const budget = getBidBudget(winner, players, withSlotReserve(rules, player.basePrice));
+          const budget = getBidBudget(winner, players, withSlotReserve(rules, basePrice));
           if (budget.squadComplete) fail("Squad complete — no further players or bids allowed");
           if (state.currentBid > budget.maxBid) fail(`Winning bid exceeds the current maximum of ${budget.maxBid}; undo the bid or update squad rules`);
           if (budget.bought >= (rules.maxPlayersPerTeam || 15)) fail('Squad complete — no further players or bids allowed');

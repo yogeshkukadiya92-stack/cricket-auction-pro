@@ -1,3 +1,4 @@
+import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { getBidBudget, withSlotReserve } from '../shared/auctionBudget.js';
 import { cacheSnapshot, loadSnapshot } from './services/auctionCache';
 import { changedRecords } from '../shared/recordChanges.js';
@@ -542,7 +543,12 @@ function AppContent() {
 
   // Scoped Data for the currently active tournament
   const activeTeams = useMemo(() => teams.filter(t => !t.tournamentId || t.tournamentId === tournament.id), [teams, tournament.id]);
-  const activePlayers = useMemo(() => players.filter(p => !p.tournamentId || p.tournamentId === tournament.id), [players, tournament.id]);
+  const activePlayers = useMemo(() => players
+    .filter(player => !player.tournamentId || player.tournamentId === tournament.id)
+    .map(player => {
+      const basePrice = getAuctionBasePrice(player, tournament.defaultBasePrice);
+      return basePrice === player.basePrice ? player : { ...player, basePrice };
+    }), [players, tournament.id, tournament.defaultBasePrice]);
 
   // Prepare the random draw while the current lot is on screen. Reuse the same
   // candidate on click so its photo is already in the browser cache.
@@ -608,6 +614,7 @@ function AppContent() {
     };
     const run = (async () => {
       try {
+        await dbService.flushSync();
         const result = await requestJson(path + '/auction', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'BID_BATCH', playerId: queue.bids[0].playerId, ...queue }),
@@ -693,10 +700,14 @@ function AppContent() {
     if (!dataReady || !activeTournamentId || !['STAGE', 'AUCTIONEER', 'PADDLE', 'OBS', 'PUBLIC_SUMMARY', 'PLAYERS', 'TEAMS', 'SQUADS', 'TOURNAMENT_OVERVIEW'].includes(viewMode)) return;
     let cancelled = false;
     let refreshing = false;
+    let failures = 0;
+    let retryAt = 0;
+    const liveView = ['STAGE', 'AUCTIONEER', 'PADDLE', 'OBS', 'PUBLIC_SUMMARY'].includes(viewMode);
+    const interval = liveView ? 2000 : 5000;
     const poll = createJsonPoller();
     let controller: AbortController | undefined;
     const refresh = async () => {
-      if (cancelled || refreshing || document.visibilityState === 'hidden' || settling.current || readBids().bids.length || dbService.hasPending()) return;
+      if (cancelled || refreshing || document.visibilityState === 'hidden' || navigator.onLine === false || Date.now() < retryAt || settling.current || readBids().bids.length || dbService.hasPending()) return;
       refreshing = true;
       try {
         const revision = mutationRevision.current;
@@ -704,17 +715,34 @@ function AppContent() {
         const query = new URLSearchParams(versions ? { playersVersion: versions.players, teamsVersion: versions.teams } : {});
         controller = new AbortController();
         const data = await poll(`/api/tournaments/${encodeURIComponent(activeTournamentId)}/snapshot?${query}`, { cache: 'no-store', signal: controller.signal }, 10000);
+        failures = 0;
+        retryAt = 0;
         if (!data) return;
         if (!cancelled && revision === mutationRevision.current && !settling.current && !readBids().bids.length && !dbService.hasPending()) {
           applyAuctionSnapshot(data, activeTournamentId);
           if (data.versions) snapshotVersions.current[activeTournamentId] = data.versions;
         }
-      } catch { /* Existing data stays visible until the next successful refresh. */ }
+      } catch {
+        failures = Math.min(failures + 1, 4);
+        retryAt = Date.now() + Math.min(interval * 2 ** failures, 30000);
+      }
       finally { refreshing = false; }
     };
+    const reconnect = () => {
+      retryAt = 0;
+      void refresh();
+    };
     void refresh();
-    const timer = setInterval(refresh, 2000);
-    return () => { cancelled = true; controller?.abort(); clearInterval(timer); };
+    const timer = setInterval(refresh, interval);
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      cancelled = true;
+      controller?.abort();
+      clearInterval(timer);
+      window.removeEventListener('online', reconnect);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [viewMode, dataReady, activeTournamentId]);
 
   // Random Draw
@@ -1199,9 +1227,9 @@ function AppContent() {
         {viewMode === 'RULES' && (
           <RulesSettingsView
             key={activeTournamentId}
-            defaultBidIncrement={tournament.defaultBasePrice}
+            defaultBasePrice={tournament.defaultBasePrice}
             rules={rules}
-            onUpdateRules={(updated) => { dbService.queueSync({ rules: updated, tournamentId: activeTournamentId }); setRules(updated); setTournaments(prev => prev.map(t => t.id === activeTournamentId ? { ...t, rules: updated } : t)); }}
+            onUpdateRules={(updated, defaultBasePrice) => handleUpdateTournament({ ...tournament, defaultBasePrice, rules: updated })}
             onResetAuction={handleResetAuction}
           />
         )}

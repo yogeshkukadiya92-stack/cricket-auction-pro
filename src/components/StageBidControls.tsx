@@ -22,7 +22,7 @@ export function StageBidControls({ teams, players, rules, currentPlayer, current
     (player.name.toLocaleLowerCase().includes(search) || String(player.lotOrder).includes(search))
   ).sort((a, b) => a.lotOrder - b.lotOrder) : [];
   const price = (value: number) => formatAuctionPrice(value, rules.currency);
-  const nextBid = currentBid > 0 ? currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000) : currentPlayer?.basePrice || 0;
+  const nextBid = currentBid > 0 ? Math.max(currentPlayer?.basePrice || 0, currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000)) : currentPlayer?.basePrice || 0;
   // Each unfilled squad slot keeps at least the reserve (or this player's base price) booked.
   const budgetRules = withSlotReserve(rules, currentPlayer?.basePrice);
   const budgets = teams.map(team => getBidBudget(team, players, budgetRules));
@@ -59,8 +59,8 @@ export function StageBidControls({ teams, players, rules, currentPlayer, current
         const budget = budgets[index];
         const overBudget = nextBid > budget.maxBid;
         const leading = leadingTeam?.id === team.id;
-        const disabled = busy || !currentPlayer || nextBid <= 0 || budget.squadComplete || leading;
-        return <button key={team.id} type="button" disabled={disabled} aria-label={`Bid ${price(nextBid)} for ${team.name}`} onClick={() => overBudget ? blockBid(team, budget.maxBid) : onBid(team, nextBid)} className={`tile p-2 text-center transition-colors enabled:hover:bg-obsidian-800 ${leading ? '!border-gold-400' : 'disabled:opacity-40'}`}>
+        const disabled = busy || !currentPlayer || nextBid <= 0 || budget.squadComplete;
+        return <button key={team.id} type="button" disabled={disabled} aria-label={`Bid ${price(nextBid)} for ${team.name}`} onClick={() => overBudget ? blockBid(team, budget.maxBid) : onBid(team, nextBid)} className={`tile p-2 text-center transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px disabled:opacity-40 ${leading ? '!border-gold-400' : ''}`}>
           <TeamLogo logo={team.logo} name={team.name} className="w-7 h-7 mx-auto text-xl" />
           <span className="block font-display text-lg font-extrabold leading-tight text-white truncate">{team.shortCode || team.name}</span>
           <span className="block caption text-[11px] text-slate-400 truncate">{budget.squadComplete ? 'Squad full' : price(team.remainingPurse)}</span>

@@ -440,18 +440,19 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="text-xs font-bold text-slate-300 block mb-1">
-                  Default Base Price (₹) *
+                  Minimum Base Price (₹) *
                 </label>
                 <input
                   type="number"
-                  step="5000"
-                  min="0"
+                  min="1"
+                  step="1"
+                  required
                   value={defaultBasePrice}
                   onChange={(e) => setDefaultBasePrice(Number(e.target.value))}
                   className="w-full bg-obsidian-950 border border-white/10 text-white font-mono font-bold text-sm px-4 py-2.5 rounded-xl focus:border-gold-400 focus:outline-none"
                 />
                 <span className="caption text-[11px] text-slate-500 mt-1 block">
-                  e.g. ₹20,000 for regular pool
+                  Applies to existing players and new registrations
                 </span>
               </div>
 
