@@ -80,7 +80,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
     [team.id, getBidBudget(team, allPlayers, budgetRules)] as const
   )), [allTeams, allPlayers, budgetRules]);
   const highestMax = allTeams.reduce((max, team) => { const b = budgets.get(team.id)!; return b.squadComplete ? max : Math.max(max, b.maxBid); }, 0);
-  const maxReached = !!currentPlayer && currentBid > 0 && nextBid > highestMax;
+  const maxReached = !!currentPlayer && nextBid > highestMax;
   const blockReason = (team: Team) => {
     const budget = budgets.get(team.id)!;
     if (budget.squadComplete) return 'Squad full';
@@ -95,9 +95,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
       notify(`Bid must be above ${price(Math.max(currentBid, currentPlayer.basePrice - 1))}.`, 'warn');
       return;
     }
-    const reason = blockReason(team);
-    if (reason === 'Over limit') { ask({ title: 'Maximum bid reached', body: `${team.name} has reached its maximum bid of ${price(budgets.get(team.id)!.maxBid)}. No more bids can be placed for this team.`, confirmLabel: 'OK' }); return; }
-    if (reason) return;
+    if (blockReason(team)) return;
     sounds.playBidSound();
     onPlaceBid(team, nextBid);
     setCustom(''); setCustomOpen(false);
@@ -190,7 +188,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
             const budget = budgets.get(team.id)!;
             const reason = blockReason(team);
             const leading = leadingTeam?.id === team.id;
-            return <button key={team.id} onClick={() => bid(team)} disabled={locked || (!!reason && reason !== 'Over limit')} aria-label={`Bid ${price(nextBid)} for ${team.name}`}
+            return <button key={team.id} onClick={() => bid(team)} disabled={locked || !!reason} aria-description={reason || undefined} aria-label={`Bid ${price(nextBid)} for ${team.name}`}
               className={`relative tile text-left p-3 min-h-[104px] transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px disabled:opacity-40 ${leading ? '!border-gold-400' : ''}`}>
               <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: team.colorHex }} />
               <span className="flex items-center gap-2 pl-1.5">

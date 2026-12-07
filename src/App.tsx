@@ -543,6 +543,8 @@ function AppContent() {
 
   // Scoped Data for the currently active tournament
   const activeTeams = useMemo(() => teams.filter(t => !t.tournamentId || t.tournamentId === tournament.id), [teams, tournament.id]);
+  // Team IDs stay fixed when a sale updates the roster or changes the order returned by the server.
+  const biddingTeams = useMemo(() => [...activeTeams].sort((a, b) => a.id.localeCompare(b.id)), [activeTeams]);
   const activePlayers = useMemo(() => players
     .filter(player => !player.tournamentId || player.tournamentId === tournament.id)
     .map(player => {
@@ -1122,7 +1124,7 @@ function AppContent() {
             currentBid={currentBid}
             leadingTeam={leadingTeam}
             bidsHistory={bidsHistory}
-            allTeams={activeTeams}
+            allTeams={biddingTeams}
             isSold={isSold}
             unsoldPlayer={unsoldPlayer}
             lastSoldInfo={lastSoldInfo}
@@ -1143,7 +1145,7 @@ function AppContent() {
             currentPlayer={currentPlayer}
             currentBid={currentBid}
             leadingTeam={leadingTeam}
-            allTeams={activeTeams}
+            allTeams={biddingTeams}
             allPlayers={activePlayers}
             rules={rules}
             onPlaceBid={handlePlaceBid}

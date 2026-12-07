@@ -27,8 +27,7 @@ export function StageBidControls({ teams, players, rules, currentPlayer, current
   const budgetRules = withSlotReserve(rules, currentPlayer?.basePrice);
   const budgets = teams.map(team => getBidBudget(team, players, budgetRules));
   const highestMax = budgets.reduce((max, budget) => Math.max(max, budget.squadComplete ? 0 : budget.maxBid), 0);
-  const maxReached = !!currentPlayer && currentBid > 0 && nextBid > highestMax;
-  const blockBid = (team: Team, maxBid: number) => ask({ title: 'Maximum bid reached', body: `${team.name} has reached its maximum bid of ${price(maxBid)}. No more bids can be placed for this team.`, confirmLabel: 'OK' });
+  const maxReached = !!currentPlayer && nextBid > highestMax;
   return <section aria-label="Auction controls" className="panel p-3">
     <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center justify-between gap-2 min-h-8 px-1 text-sm font-bold text-slate-300">
       <span role="status">{busy ? 'Saving…' : currentPlayer ? <>Next bid <strong className="text-gold-400">{price(nextBid)}</strong></> : 'Draw a player'}</span>
@@ -59,13 +58,13 @@ export function StageBidControls({ teams, players, rules, currentPlayer, current
         const budget = budgets[index];
         const overBudget = nextBid > budget.maxBid;
         const leading = leadingTeam?.id === team.id;
-        const disabled = busy || !currentPlayer || nextBid <= 0 || budget.squadComplete;
-        return <button key={team.id} type="button" disabled={disabled} aria-label={`Bid ${price(nextBid)} for ${team.name}`} onClick={() => overBudget ? blockBid(team, budget.maxBid) : onBid(team, nextBid)} className={`tile p-2 text-center transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px disabled:opacity-40 ${leading ? '!border-gold-400' : ''}`}>
+        const disabled = busy || !currentPlayer || nextBid <= 0 || budget.squadComplete || overBudget;
+        return <button key={team.id} type="button" disabled={disabled} aria-label={`Bid ${price(nextBid)} for ${team.name}`} aria-description={budget.squadComplete ? 'Squad full' : overBudget ? 'Over bid limit' : undefined} onClick={() => onBid(team, nextBid)} className={`tile p-2 text-center transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px disabled:opacity-40 ${leading ? '!border-gold-400' : ''}`}>
           <TeamLogo logo={team.logo} name={team.name} className="w-7 h-7 mx-auto text-xl" />
           <span className="block font-display text-lg font-extrabold leading-tight text-white truncate">{team.shortCode || team.name}</span>
-          <span className="block caption text-[11px] text-slate-400 truncate">{budget.squadComplete ? 'Squad full' : price(team.remainingPurse)}</span>
-          {!budget.squadComplete && <span className={`block caption text-[11px] font-bold truncate ${overBudget ? 'text-red-300' : 'text-gold-400'}`}>Max {price(budget.maxBid)}</span>}
-          {!budget.squadComplete && <span className="block caption text-[11px] font-bold text-sky-300 truncate">Need {Math.max(0, (rules.minPlayersPerTeam || 0) - budget.bought)} · Got {budget.bought}</span>}
+          <span className="block caption text-[11px] text-slate-400 truncate">{price(team.remainingPurse)}</span>
+          <span className={`block caption text-[11px] font-bold truncate ${overBudget || budget.squadComplete ? 'text-red-300' : 'text-gold-400'}`}>{budget.squadComplete ? 'Squad full' : overBudget ? 'Over bid limit' : `Max ${price(budget.maxBid)}`}</span>
+          <span className="block caption text-[11px] font-bold text-sky-300 truncate">Need {Math.max(0, (rules.minPlayersPerTeam || 0) - budget.bought)} · Got {budget.bought}</span>
         </button>;
       })}</div>
       <div className="grid grid-cols-4 gap-1.5">
