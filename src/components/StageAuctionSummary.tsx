@@ -1,16 +1,34 @@
 import React, { useState } from 'react';
 import { Player, Team } from '../types';
+import { ask } from '../ui/kit';
 import { TeamLogo } from './TeamLogo';
 import { formatAuctionPrice } from '../utils/currency';
 
 type Filter = 'ALL' | 'SOLD' | 'UNSOLD' | 'REMAINING';
-export function StageAuctionSummary({ players, teams, tournamentName, currency, onBack }: {
-  players: Player[]; teams: Team[]; tournamentName: string; currency?: import('../types').CurrencyType; onBack: () => void;
+export function StageAuctionSummary({ players, teams, tournamentName, currency, busy, onReverseSale, onBack }: {
+  players: Player[];
+  teams: Team[];
+  tournamentName: string;
+  currency?: import('../types').CurrencyType;
+  busy?: boolean;
+  onReverseSale?: (player: Player, status: 'AVAILABLE' | 'UNSOLD') => void;
+  onBack: () => void;
 }) {
-  const [filter, setFilter] = useState<Filter>('ALL');
+  const [filter, setFilter] = useState<Filter>('SOLD');
   const [teamId, setTeamId] = useState('');
   const [search, setSearch] = useState('');
   const money = (amount: number) => formatAuctionPrice(amount, currency);
+  const correctSale = async (player: Player, status: 'AVAILABLE' | 'UNSOLD') => {
+    if (!onReverseSale || busy) return;
+    const team = teams.find(item => item.id === player.soldToTeamId);
+    const label = status === 'AVAILABLE' ? 'Make available' : 'Mark unsold';
+    const confirmed = await ask({
+      title: `Reverse ${player.name}’s sale?`,
+      body: `Return ${money(player.soldPrice || 0)} to ${team?.name || 'the winning team'} and move the player to ${status.toLowerCase()}.`,
+      confirmLabel: label,
+    });
+    if (confirmed) onReverseSale(player, status);
+  };
   const sold = players.filter(p => p.status === 'SOLD');
   const unsold = players.filter(p => p.status === 'UNSOLD');
   const remaining = players.filter(p => p.status === 'AVAILABLE' || p.status === 'IN_AUCTION');
@@ -35,7 +53,14 @@ export function StageAuctionSummary({ players, teams, tournamentName, currency, 
     })}</div></section>
     <section className="space-y-3"><div className="flex flex-wrap justify-between gap-3 items-center"><h2 className="font-bold text-lg">{teamId ? teams.find(t => t.id === teamId)?.name : stats.find(([value]) => value === filter)?.[1]} · {visible.length} players</h2><input aria-label="Search summary players" placeholder="Search player name…" value={search} onChange={e => setSearch(e.target.value)} className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm w-full sm:w-64" /></div>
       {!visible.length && <p className="text-sm text-slate-400 py-6">No players match this selection.</p>}
-      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{visible.map(player => <article key={player.id} className="flex gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3"><img loading="lazy" decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} className="w-14 h-16 rounded-lg object-cover" /><div className="min-w-0"><h3 className="font-bold break-words">{player.name}</h3><p className="text-xs text-slate-400">{player.role?.replace(/_/g,' ')} · {player.status === 'AVAILABLE' || player.status === 'IN_AUCTION' ? 'Remaining' : player.status}</p>{player.status === 'SOLD' ? <p className="text-sm text-emerald-300 mt-1">{teams.find(t => t.id === player.soldToTeamId)?.shortCode || teams.find(t => t.id === player.soldToTeamId)?.name || 'Team unavailable'} · {money(player.soldPrice || 0)}</p> : <p className="text-xs text-slate-400 mt-1">Base: {money(player.basePrice)}</p>}</div></article>)}</div>
+      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{visible.map(player => <article key={player.id} className="flex gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3"><img loading="lazy" decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} className="w-14 h-16 rounded-lg object-cover" /><div className="min-w-0"><h3 className="font-bold break-words">{player.name}</h3><p className="text-xs text-slate-400">{player.role?.replace(/_/g,' ')} · {player.status === 'AVAILABLE' || player.status === 'IN_AUCTION' ? 'Remaining' : player.status}</p>{player.status === 'SOLD' ? <p className="text-sm text-emerald-300 mt-1">{teams.find(t => t.id === player.soldToTeamId)?.shortCode || teams.find(t => t.id === player.soldToTeamId)?.name || 'Team unavailable'} · {money(player.soldPrice || 0)}</p> : <p className="text-xs text-slate-400 mt-1">Base: {money(player.basePrice)}</p>}
+        {player.status === 'SOLD' && onReverseSale && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void correctSale(player, 'AVAILABLE')}>Make available</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void correctSale(player, 'UNSOLD')}>Mark unsold</button>
+          </div>
+        )}
+      </div></article>)}</div>
     </section>
   </section>;
 }

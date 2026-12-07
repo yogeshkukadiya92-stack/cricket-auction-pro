@@ -711,6 +711,9 @@ function AppContent() {
   const handleSold = () => { void runAuctionCommand('SOLD', { teamId: leadingTeam?.id, amount: currentBid }); };
   const handleUnsold = () => { void runAuctionCommand('UNSOLD'); };
   const handleUndoBid = () => { void runAuctionCommand('UNDO', { bidId: bidsHistory[0]?.id }); };
+  const handleReverseSale = (player: Player, newStatus: 'AVAILABLE' | 'UNSOLD') => {
+    void runAuctionCommand('REVERSE_SALE', { soldPlayerId: player.id, amount: player.soldPrice, teamId: player.soldToTeamId, newStatus });
+  };
   const handleSelectPlayer = (player: Player) => { void runAuctionCommand('SELECT', { playerId: player.id }); };
 
   // Display and paddle clients read the same authoritative auction state.
@@ -1135,6 +1138,7 @@ function AppContent() {
             onSold={handleSold}
             onUnsold={handleUnsold}
             onUndoBid={handleUndoBid}
+            onReverseSale={handleReverseSale}
             onNextPlayer={handleRandomDraw}
             onSelectPlayer={handleSelectPlayer}
           />
@@ -1155,7 +1159,7 @@ function AppContent() {
             onSelectPlayer={handleSelectPlayer}
             onRandomDraw={handleRandomDraw}
             onOpenFortuneWheel={() => setIsFortuneWheelOpen(true)}
-            onReverseSale={(player, newStatus) => void runAuctionCommand('REVERSE_SALE', { soldPlayerId: player.id, amount: player.soldPrice, teamId: player.soldToTeamId, newStatus })}
+            onReverseSale={handleReverseSale}
             onLaunchAcceleratedRound={handleLaunchAcceleratedRound}
             busy={auctionBusy || !liveReady}
             onOpenPlayers={() => selectViewMode('PLAYERS')}

@@ -25,6 +25,7 @@ interface StageViewProps {
   unsoldPlayer: Player | null;
   lastSoldInfo: { player: Player; team: Team; price: number } | null;
   onSelectPlayer?: (player: Player) => void;
+  onReverseSale?: (player: Player, status: 'AVAILABLE' | 'UNSOLD') => void;
   onNextPlayer?: () => void;
   allPlayers?: Player[];
   rules?: AuctionRules;
@@ -39,7 +40,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
 
 export const StageView: React.FC<StageViewProps> = ({
   tournamentName = 'Live Auction', tournamentId, timerSeconds = 15, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
-  isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onNextPlayer, onSelectPlayer,
+  isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onNextPlayer, onSelectPlayer,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -82,7 +83,7 @@ export const StageView: React.FC<StageViewProps> = ({
   const displayPlayer = isSold && lastSoldInfo ? lastSoldInfo.player : unsoldPlayer ?? currentPlayer;
   const soldCount = allPlayers.filter((p) => p.status === 'SOLD').length;
 
-  if (summaryOpen) return <StageAuctionSummary players={allPlayers} teams={allTeams} tournamentName={tournamentName} currency={currency} onBack={() => setSummaryOpen(false)} />;
+  if (summaryOpen) return <StageAuctionSummary players={allPlayers} teams={allTeams} tournamentName={tournamentName} currency={currency} busy={auctionBusy} onReverseSale={onReverseSale} onBack={() => setSummaryOpen(false)} />;
 
   const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} tournamentId={tournamentId} onSelectPlayer={onSelectPlayer} teams={allTeams} players={allPlayers} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy || isSold || isUnsold} onBid={onPlaceBid} onSold={onSold} onUnsold={onUnsold} onUndo={onUndoBid} onNext={onNextPlayer} /> : null;
 
