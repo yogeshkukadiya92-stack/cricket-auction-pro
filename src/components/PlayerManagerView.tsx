@@ -1,4 +1,5 @@
 import { ask, copyText, Empty, Menu, notify, PageHead, publicLink } from '../ui/kit';
+import { PlayerDetailsEditor, type PlayerDetailsChanges } from './PlayerDetailsEditor';
 import { BattingScoreEditor } from './BattingScoreEditor';
 import { PlayerRecycleBin } from './PlayerRecycleBin';
 import { PlayerAuctionHistory } from './PlayerAuctionHistory';
@@ -42,6 +43,7 @@ import {
 } from 'lucide-react';
 
 interface PlayerManagerViewProps {
+  onSaveDetails: (id: string, changes: PlayerDetailsChanges) => Promise<void>;
   onSaveScore: (id: string, score: import('../types').BattingScore) => Promise<void>;
   teams: import('../types').Team[];
   onCorrect: (action: string, playerId: string, teamId?: string, amount?: number) => Promise<void>;
@@ -64,7 +66,7 @@ const roleNames: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler'
 const villageFieldPattern = /^(gam|gaam|village|ગામ)/i;
 
 export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
-  teams, onSaveScore,
+  teams, onSaveScore, onSaveDetails,
   onOpenBulkUpload,
   onCorrect,
   customFields = [],
@@ -284,6 +286,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                     <button disabled={!!deletingPlayer} onClick={() => void removePlayer(player.id)} aria-label={`Move ${player.name} to recycle bin`} title="Move to recycle bin" className="btn-icon w-8 h-8 hover:text-red-300"><Trash2 className="w-4 h-4" /></button>
                   </span>
                 </div>
+                <PlayerDetailsEditor player={player} onSave={onSaveDetails} />
                 <BattingScoreEditor player={player} onSave={onSaveScore} />
                 {player.paymentStatus && player.paymentStatus !== 'EXEMPT' && player.paymentStatus !== 'VERIFIED' && !player.paymentScreenshotUrl && <p className="mt-1 caption text-[11px] font-bold text-amber-300">Fee pending</p>}
                 {detailPlayerId === player.id && <div className="cap-rise mt-2 pt-2 border-t border-white/10 space-y-1 text-xs break-words">

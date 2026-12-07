@@ -1,10 +1,65 @@
 import { projectMedia, compactLiveState } from './recordMedia.js';
 import { correctPlayer } from '../shared/playerCorrection.js';
+import { hasRegisteredMobile } from './registrationIdentity.js';
 import { normalizeMobile } from '../shared/registrationValidation.js';
 import { approveRegistration } from '../shared/playerApproval.js';
 import { compressRecordImages } from './imageCompression.js';
 
 export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns }) {
+app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (req, res) => {
+  const { id, playerId } = req.params;
+  const { name, mobile, lotOrder } = req.body || {};
+  const changes = {};
+  if (name !== undefined) {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
+      return res.status(400).json({ error: 'Enter a player name of up to 100 characters.' });
+    }
+    changes.name = name.trim();
+  }
+  if (mobile !== undefined) {
+    if (typeof mobile !== 'string' || (mobile.trim() &&
+        (!/^\+?[\d\s()-]+$/.test(mobile.trim()) || !/^[6-9]\d{9}$/.test(normalizeMobile(mobile))))) {
+      return res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number.' });
+    }
+    changes.mobile = normalizeMobile(mobile);
+  }
+  if (lotOrder !== undefined) {
+    if (!Number.isSafeInteger(lotOrder) || lotOrder < 1) {
+      return res.status(400).json({ error: 'Enter a positive whole number for the player number.' });
+    }
+    changes.lotOrder = lotOrder;
+  }
+  if (!Object.keys(changes).length) return res.status(400).json({ error: 'No player details to update.' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // The transactional ownership check locks the tournament, as registration and auction mutations do.
+    if (!await owns(id, req.user.id, client)) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Tournament not found' });
+    }
+    const existing = await client.query("SELECT data->>'mobile' AS mobile FROM players WHERE tournament_id=$1 AND id=$2 FOR UPDATE", [id, playerId]);
+    if (!existing.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Player not found' });
+    }
+    if (changes.mobile && changes.mobile !== normalizeMobile(existing.rows[0].mobile) &&
+        await hasRegisteredMobile(client, id, changes.mobile)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This mobile number is already registered in this tournament.' });
+    }
+    await client.query('UPDATE players SET data=data || $3::jsonb WHERE tournament_id=$1 AND id=$2', [id, playerId, JSON.stringify(changes)]);
+    await client.query('COMMIT');
+    res.set('Cache-Control', 'no-store').json({ changes });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+});
+
 app.put('/api/tournaments/:id/players/:playerId/batting-score', requireUser, async (req, res) => {
   const { id, playerId } = req.params;
   if (!await owns(id, req.user.id)) return res.status(404).json({ error: 'Tournament not found' });
