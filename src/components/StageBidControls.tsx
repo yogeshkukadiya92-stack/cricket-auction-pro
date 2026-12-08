@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { Ban, ChevronDown, ChevronUp, Gavel, Search, SkipForward, Undo2 } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
-import { AuctionRules, Player, Team } from '../types';
+import { AuctionRules, Player, PlayerBonus, Team } from '../types';
 import { formatAuctionPrice } from '../utils/currency';
 import { ask } from '../ui/kit';
 import { TeamLogo } from './TeamLogo';
 
-export function StageBidControls({ teams, players, rules, currentPlayer, currentBid, leadingTeam, busy = false, onBid, onSold, onUnsold, onUndo, onNext, tournamentId, onSelectPlayer }: {
-  teams: Team[]; players: Player[]; rules: AuctionRules; currentPlayer: Player | null; currentBid: number; leadingTeam: Team | null; busy?: boolean;
+export function StageBidControls({ teams, players, playerBonuses, rules, currentPlayer, currentBid, leadingTeam, busy = false, onBid, onSold, onUnsold, onUndo, onNext, tournamentId, onSelectPlayer }: {
+  teams: Team[]; players: Player[]; playerBonuses: PlayerBonus[]; rules: AuctionRules; currentPlayer: Player | null; currentBid: number; leadingTeam: Team | null; busy?: boolean;
   tournamentId?: string; onSelectPlayer?: (player: Player) => void;
   onBid: (team: Team, amount: number) => void; onSold?: () => void; onUnsold?: () => void; onUndo?: () => void; onNext?: () => void;
 }) {
@@ -25,7 +25,7 @@ export function StageBidControls({ teams, players, rules, currentPlayer, current
   const nextBid = currentBid > 0 ? Math.max(currentPlayer?.basePrice || 0, currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000)) : currentPlayer?.basePrice || 0;
   // Each unfilled squad slot keeps at least the reserve (or this player's base price) booked.
   const budgetRules = withSlotReserve(rules, currentPlayer?.basePrice);
-  const budgets = teams.map(team => getBidBudget(team, players, budgetRules));
+  const budgets = teams.map(team => getBidBudget(team, players, budgetRules, playerBonuses.find(entry => entry.teamId === team.id)?.amount));
   const highestMax = budgets.reduce((max, budget) => Math.max(max, budget.squadComplete ? 0 : budget.maxBid), 0);
   const maxReached = !!currentPlayer && nextBid > highestMax;
   return <section aria-label="Auction controls" className="panel p-3">

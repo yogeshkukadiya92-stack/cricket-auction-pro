@@ -6,6 +6,7 @@ import { sendConditionalJson } from './conditionalJson.js';
 import { mountStaticFrontend } from './staticFrontend.js';
 import { registerSnapshotRoutes } from './snapshotRoutes.js';
 import { registerAuctionRoutes } from './auctionRoutes.js';
+import { registerAuctionUpdates } from './auctionUpdates.js';
 import { hasRegisteredMobile, ALREADY_REGISTERED, registerRegistrationIdentityRoutes } from './registrationIdentity.js';
 import { registerPlayerCorrectionRoutes } from './playerCorrectionRoutes.js';
 import { compressRecordImages } from './imageCompression.js';
@@ -313,7 +314,8 @@ app.get('/api/tournaments/:id/players/:playerId/history', requireUser, async (re
   })) });
 });
 
-registerPlayerCorrectionRoutes(app, { pool, requireUser, owns });
+const publishAuctionUpdate = registerAuctionUpdates(app, { requireUser, owns });
+registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate });
 
 app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
   if (!await owns(req.params.id, req.user.id)) return bad(res, 404, 'Tournament not found');
@@ -321,7 +323,15 @@ app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
   res.json({ success: true, liveState: compactLiveState(result.rows[0]?.data, req.params.id) });
 });
 
-registerAuctionRoutes(app, { pool, requireUser, owns });
+const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate });
+let expiringLots = false;
+setInterval(async () => {
+  if (expiringLots) return;
+  expiringLots = true;
+  try { await expireLots(); }
+  catch (error) { console.error('Could not check auction deadlines', error.message); }
+  finally { expiringLots = false; }
+}, 1000).unref();
 
 registerSnapshotRoutes(app, { pool, requireUser, owns });
 
@@ -359,7 +369,7 @@ async function saveEntries(client, table, entries, userId, importing = false) {
       const existing = await client.query('SELECT data FROM players WHERE tournament_id=$1 AND id=$2', [item.tournamentId, item.id]);
       const previous = existing.rows[0]?.data;
       data = restorePlayerMedia(data, previous);
-      if (previous && ['SOLD','UNSOLD'].includes(previous.status)) data = { ...data, status: previous.status, soldPrice: previous.soldPrice, soldToTeamId: previous.soldToTeamId };
+      if (previous && ['SOLD','UNSOLD'].includes(previous.status)) data = { ...data, status: previous.status, soldPrice: previous.soldPrice, saleBonus: previous.saleBonus, soldToTeamId: previous.soldToTeamId };
       else if (item.status === 'SOLD') throw Object.assign(new Error('Use the auction desk to mark a player sold'), { status: 400 });
     }
     if (table === 'teams') {
@@ -367,7 +377,7 @@ async function saveEntries(client, table, entries, userId, importing = false) {
       data = restoreMedia('teams', data, previous.rows[0]?.data);
     }
     if (table === 'teams' && !importing) {
-      const spent = await client.query("SELECT coalesce(sum((data->>'soldPrice')::numeric),0) AS spent FROM players WHERE tournament_id=$1 AND data->>'soldToTeamId'=$2 AND data->>'status'='SOLD'", [item.tournamentId, item.id]);
+      const spent = await client.query("SELECT coalesce(sum((data->>'soldPrice')::numeric - coalesce((data->>'saleBonus')::numeric,0)),0) AS spent FROM players WHERE tournament_id=$1 AND data->>'soldToTeamId'=$2 AND data->>'status'='SOLD'", [item.tournamentId, item.id]);
       const remainingPurse = item.totalPurse - Number(spent.rows[0].spent);
       if (remainingPurse < 0) throw Object.assign(new Error('Team purse cannot be less than its purchases'), { status: 400 });
       data = { ...data, remainingPurse };
@@ -400,7 +410,7 @@ app.post('/api/db/sync', requireUser, async (req, res) => {
     if (body.liveState) {
       const tournamentId = body.liveState.tournamentId;
       if (!await owns(tournamentId, req.user.id, client)) throw Object.assign(new Error('Live state is outside your tournament'), { status: 403 });
-      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, body.liveState]);
+      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, { ...body.liveState, deadlineAt: null }]);
     }
     await client.query('COMMIT');
     res.json({ success: true });
@@ -513,7 +523,7 @@ app.post('/api/db/import', requireUser, async (req, res) => {
     }
     for (const state of data.liveStates || []) {
       if (!object(state) || !await owns(state.tournamentId, req.user.id, client)) throw Object.assign(new Error('Invalid backup live state'), { status: 400 });
-      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [state.tournamentId, state]);
+      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [state.tournamentId, { ...state, deadlineAt: null }]);
     }
     if (data.teams.some(x => !data.tournaments.some(t => t.id === x.tournamentId)) || data.players.some(x => !data.tournaments.some(t => t.id === x.tournamentId))) throw Object.assign(new Error('Backup contains orphan records'), { status: 400 });
     await client.query('COMMIT');

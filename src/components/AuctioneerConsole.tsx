@@ -1,20 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, Gavel, Keyboard, ListOrdered, Search, Shield, Shuffle, Sparkles, Undo2, Users, X, Zap } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
-import { AuctionRules, Player, Team } from '../types';
+import { AuctionRules, Player, PlayerBonus, Team } from '../types';
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
 import { ask, Empty, Hint, notify } from '../ui/kit';
 import { PlayerAuctionHistory } from './PlayerAuctionHistory';
 import { TeamLogo } from './TeamLogo';
+import { AuctionBalanceDialog } from './AuctionBalanceDialog';
+import { useAuctionCountdown } from '../utils/useAuctionCountdown';
 
 interface AuctioneerConsoleProps {
   currentPlayer: Player | null;
   currentBid: number;
+  deadlineAt?: number | null;
   leadingTeam: Team | null;
   allTeams: Team[];
   allPlayers: Player[];
   rules: AuctionRules;
+  playerBonuses: PlayerBonus[];
+  onAdjustPurse: (team: Team, amount: number) => Promise<boolean>;
+  onSetPlayerBonus: (teamId: string, playerId: string, expectedAmount: number, amount: number) => Promise<boolean>;
   busy?: boolean;
   isSold?: boolean;
   isUnsold?: boolean;
@@ -35,14 +41,15 @@ interface AuctioneerConsoleProps {
 const roleName: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
 export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
-  currentPlayer, currentBid, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, isUnsold, lastSoldInfo,
-  onReverseSale, onPlaceBid, onSold, onUnsold, onUndoBid, onSelectPlayer, onRandomDraw, onOpenFortuneWheel, onLaunchAcceleratedRound, onOpenPlayers, onOpenTeams,
+  currentPlayer, currentBid, deadlineAt, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, isUnsold, lastSoldInfo,
+  playerBonuses, onAdjustPurse, onSetPlayerBonus, onReverseSale, onPlaceBid, onSold, onUnsold, onUndoBid, onSelectPlayer, onRandomDraw, onOpenFortuneWheel, onLaunchAcceleratedRound, onOpenPlayers, onOpenTeams,
 }) => {
   const baseStep = rules.bidIncrement || currentPlayer?.basePrice || 20000;
   const [multiplier, setMultiplier] = useState(1);
   const [customOpen, setCustomOpen] = useState(false);
   const [custom, setCustom] = useState('');
   const [queueOpen, setQueueOpen] = useState(false);
+  const [balanceMode, setBalanceMode] = useState<'purse' | 'bonus' | null>(null);
   const [roundOpen, setRoundOpen] = useState(false);
 
   const roundDialog = useRef<HTMLDialogElement>(null);
@@ -59,7 +66,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   const correctSale = async (status: 'AVAILABLE' | 'UNSOLD') => {
     if (!selectedSale || busy) return;
     const team = allTeams.find(team => team.id === selectedSale.soldToTeamId);
-    if (!await ask({ title: 'Reverse this sale?', body: `Move ${selectedSale.name} to ${status.toLowerCase()} and return ${price(selectedSale.soldPrice || 0)} to ${team?.name || 'the winning team'}.`, confirmLabel: 'Reverse sale' })) return;
+    if (!await ask({ title: 'Reverse this sale?', body: `Move ${selectedSale.name} to ${status.toLowerCase()} and return ${price((selectedSale.soldPrice || 0) - (selectedSale.saleBonus || 0))} to ${team?.name || 'the winning team'}.`, confirmLabel: 'Reverse sale' })) return;
     onReverseSale(selectedSale, status);
   };
 
@@ -72,13 +79,14 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
   const customAmount = customOpen && custom ? Number(custom) : 0;
   const nextBid = customOpen ? customAmount : currentBid > 0 ? Math.max(currentPlayer?.basePrice || 0, currentBid + baseStep * multiplier) : currentPlayer?.basePrice || 0;
+  const timeLeft = useAuctionCountdown(currentBid > 0 && !isSold && !isUnsold ? deadlineAt : null);
   const hasBid = currentBid > 0 && !!leadingTeam;
   const locked = busy || !!isSold || !!isUnsold;
 
   const budgetRules = useMemo(() => withSlotReserve(rules, currentPlayer?.basePrice), [rules, currentPlayer?.basePrice]);
   const budgets = useMemo(() => new Map(allTeams.map(team =>
-    [team.id, getBidBudget(team, allPlayers, budgetRules)] as const
-  )), [allTeams, allPlayers, budgetRules]);
+    [team.id, getBidBudget(team, allPlayers, budgetRules, playerBonuses.find(entry => entry.teamId === team.id)?.amount)] as const
+  )), [allTeams, allPlayers, budgetRules, playerBonuses]);
   const highestMax = allTeams.reduce((max, team) => { const b = budgets.get(team.id)!; return b.squadComplete ? max : Math.max(max, b.maxBid); }, 0);
   const maxReached = !!currentPlayer && nextBid > highestMax;
   const blockReason = (team: Team) => {
@@ -112,7 +120,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   useEffect(() => {
     const onKey = async (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (event.repeat || event.isComposing || target.isContentEditable || event.metaKey || event.ctrlKey || event.altKey || queueOpen || roundOpen || document.querySelector('[aria-modal="true"], [role="alertdialog"]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (event.repeat || event.isComposing || target.isContentEditable || event.metaKey || event.ctrlKey || event.altKey || queueOpen || roundOpen || balanceMode || document.querySelector('[aria-modal="true"], [role="alertdialog"]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       const key = event.key.toLowerCase();
       if (/^[1-9]$/.test(key)) { const team = allTeams[Number(key) - 1]; if (team) bid(team); }
       else if (key === 'z' && currentBid > 0 && !locked) onUndoBid();
@@ -124,9 +132,9 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (allTeams.length === 0 || allPlayers.length === 0) {
-    return <Empty icon={allTeams.length === 0 ? Shield : Users} title={allTeams.length === 0 ? 'Add teams to start' : 'Add players to start'} actions={
-      <button className="btn btn-primary" onClick={allTeams.length === 0 ? onOpenTeams : onOpenPlayers}>{allTeams.length === 0 ? 'Add teams' : 'Add players'}</button>
+  if (allTeams.length === 0) {
+    return <Empty icon={Shield} title="Add teams to start" actions={
+      <button className="btn btn-primary" onClick={onOpenTeams}>Add teams</button>
     } />;
   }
 
@@ -137,6 +145,8 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         <p className="text-sm font-bold text-slate-300"><span className="text-white">{soldCount}</span> sold · <span className="text-white">{available.length}</span> waiting · <span className="text-white">{unsoldCount}</span> unsold</p>
         <div className="flex flex-wrap items-center gap-2">
           <Hint label="Keyboard shortcuts" text={<span className="flex items-start gap-2"><Keyboard className="w-4 h-4 shrink-0" /><span>1–9 bid for team · S sold · U unsold · Z undo · N next player</span></span>} />
+          <button onClick={() => setBalanceMode('purse')} disabled={locked} className="btn btn-ghost">Adjust balance</button>
+          {currentPlayer && <button onClick={() => setBalanceMode('bonus')} disabled={locked} className="btn btn-ghost">Player bonus</button>}
           {onOpenFortuneWheel && <button onClick={onOpenFortuneWheel} disabled={locked || currentBid > 0} className="btn btn-ghost"><Sparkles className="w-4 h-4" />Wheel</button>}
           {onLaunchAcceleratedRound && unsoldCount > 0 && <button onClick={() => setRoundOpen(true)} disabled={locked || currentBid > 0} className="btn btn-ghost"><Zap className="w-4 h-4" />Unsold round ({unsoldCount})</button>}
           <button onClick={() => setQueueOpen(true)} disabled={locked || currentBid > 0} className="btn btn-ghost"><ListOrdered className="w-4 h-4" />Pick player</button>
@@ -145,7 +155,9 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
       {isSold && lastSoldInfo && <div role="status" className="cap-rise rounded-2xl bg-emerald-500 px-4 py-3 text-black font-extrabold flex items-center gap-2"><Check className="w-5 h-5" />{lastSoldInfo.player.name} sold to {lastSoldInfo.team.name} for {price(lastSoldInfo.price)}</div>}
 
-      {currentPlayer ? <>
+      {!allPlayers.length ? <Empty icon={Users} title="Add players to start" actions={
+        <button className="btn btn-primary" onClick={onOpenPlayers}>Add players</button>
+      } /> : currentPlayer ? <>
         {/* The board */}
         <section className="panel pitch-stripes overflow-hidden grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]" aria-label="Current lot">
           <div className="flex gap-4 p-4 sm:p-5 min-w-0">
@@ -163,6 +175,10 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
           </div>
           <div className="relative border-t md:border-t-0 md:border-l border-white/10 p-4 sm:p-5 flex flex-col justify-center min-w-0" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}22` } : undefined}>
             <p className="text-xs font-extrabold text-slate-300">{hasBid ? 'Highest bid' : 'Opening bid'}</p>
+            {timeLeft !== null ? <p role="timer" aria-label="Time left" className="font-bold text-gold-400">{timeLeft}s remaining</p>
+              : !isSold && !isUnsold && (!deadlineAt && !currentBid
+                ? <button className="btn btn-primary" disabled={locked} onClick={() => onSelectPlayer(currentPlayer)}>Open bidding</button>
+                : !currentBid && <p className="text-sm text-slate-300">Waiting for first bid</p>)}
             <p key={currentBid} className="cap-bid score text-6xl sm:text-7xl xl:text-8xl leading-tight text-white truncate">{price(hasBid ? currentBid : currentPlayer.basePrice)}</p>
             <div className="mt-2 flex items-center gap-2 min-h-8">
               {leadingTeam ? <><TeamLogo logo={leadingTeam.logo} name={leadingTeam.name} className="w-7 h-7 text-xl" /><span className="font-extrabold text-white truncate">{leadingTeam.name}</span></> : <span className="text-sm font-semibold text-slate-400">No bids yet</span>}
@@ -201,6 +217,10 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
             </button>;
           })}
         </section>
+        {playerBonuses.length > 0 && <p className="text-sm text-slate-300">{playerBonuses.map(entry => {
+          const team = allTeams.find(team => team.id === entry.teamId);
+          return team ? `${team.name} +${price(entry.amount)}` : '';
+        }).filter(Boolean).join(' · ')}</p>}
       </> : <div className="panel pitch-stripes p-10 text-center">
         <h1 className="font-display text-5xl font-extrabold text-white">{available.length ? 'Ready for the next lot' : unsoldCount ? 'Main round finished' : 'Auction finished'}</h1>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -233,6 +253,11 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         </div>
       </div>}
 
+      {balanceMode && <AuctionBalanceDialog
+        teams={allTeams} player={balanceMode === 'bonus' ? currentPlayer : null} bonuses={playerBonuses}
+        bonusMode={balanceMode === 'bonus'} busy={busy} price={price}
+        onClose={() => setBalanceMode(null)} onAdjustPurse={onAdjustPurse} onSetPlayerBonus={onSetPlayerBonus}
+      />}
       {queueOpen && <PlayerQueue players={available} current={currentPlayer} price={price} onClose={() => setQueueOpen(false)} onPick={(player) => { setQueueOpen(false); onSelectPlayer(player); }} onRandom={() => { setQueueOpen(false); onRandomDraw(); }} />}
       {roundOpen && <dialog ref={roundDialog} aria-labelledby="round-title" onCancel={() => setRoundOpen(false)}
         onClick={event => { if (event.target === event.currentTarget) setRoundOpen(false); }}

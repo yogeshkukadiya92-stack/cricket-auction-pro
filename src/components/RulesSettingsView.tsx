@@ -56,7 +56,7 @@ export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onU
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {number('Min squad', minPlayers, setMinPlayers)}
           {number('Max squad', maxPlayers, setMaxPlayers)}
-          {number('Timer (sec)', timerSeconds, setTimerSeconds)}
+          {number('Timer (sec)', timerSeconds, setTimerSeconds, 'Sets how long teams have to make the first bid. Each accepted bid starts a fresh countdown. At expiry the lot is sold to the highest bidder or marked unsold.')}
         </div>
         {number('Minimum base price', basePrice, setBasePrice, 'Starting bid for players using the tournament price. Higher player prices and accelerated-round discounts still apply.')}
         {number('Keep per empty squad slot', minimumPlayerReserve, setMinimumPlayerReserve, 'Money a team must keep for each player it still needs to reach the minimum squad. Maximum bid = purse left minus this amount.')}

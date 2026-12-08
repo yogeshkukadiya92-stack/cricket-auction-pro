@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Hand, Shield } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
-import { AuctionRules, Player, Team } from '../types';
+import { AuctionRules, Player, PlayerBonus, Team } from '../types';
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
 import { Empty, Tile } from '../ui/kit';
@@ -15,11 +15,12 @@ interface TeamPaddleViewProps {
   leadingTeam: Team | null;
   allPlayers: Player[];
   rules: AuctionRules;
+  playerBonuses: PlayerBonus[];
   onPlaceBid: (team: Team, amount: number) => void;
   onOpenTeams?: () => void;
 }
 
-export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, currentPlayer, currentBid, leadingTeam, allPlayers, rules, onPlaceBid, onOpenTeams }) => {
+export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, currentPlayer, currentBid, leadingTeam, allPlayers, playerBonuses, rules, onPlaceBid, onOpenTeams }) => {
   const [selectedTeamId, setSelectedTeamId] = useState<string>(allTeams[0]?.id || '');
   const team = allTeams.find((t) => t.id === selectedTeamId) || allTeams[0];
   if (!team) return <Empty icon={Shield} title="Add teams first" actions={<button className="btn btn-primary" onClick={onOpenTeams}>Add teams</button>} />;
@@ -27,7 +28,7 @@ export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, curren
   const price = (value: number) => formatAuctionPrice(value, rules.currency);
   const squad = allPlayers.filter((p) => p.status === 'SOLD' && p.soldToTeamId === team.id);
   const nextBid = currentBid === 0 ? currentPlayer?.basePrice || 0 : Math.max(currentPlayer?.basePrice || 0, currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000));
-  const budget = getBidBudget(team, allPlayers, withSlotReserve(rules, currentPlayer?.basePrice));
+  const budget = getBidBudget(team, allPlayers, withSlotReserve(rules, currentPlayer?.basePrice), playerBonuses.find(entry => entry.teamId === team.id)?.amount);
   const biddable = !!currentPlayer && ['AVAILABLE', 'IN_AUCTION'].includes(currentPlayer.status) && !budget.squadComplete && nextBid <= budget.maxBid;
   const leading = leadingTeam?.id === team.id;
 

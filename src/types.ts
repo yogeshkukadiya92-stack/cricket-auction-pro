@@ -60,6 +60,7 @@ export interface Player {
   status: PlayerStatus;
   soldToTeamId?: string;
   soldPrice?: number;
+  saleBonus?: number;
   lotOrder: number;
   approvalStatus?: ApprovalStatus;
   registeredAt?: string;
@@ -68,6 +69,11 @@ export interface Player {
   paymentUtr?: string;
   paymentStatus?: 'PAID' | 'VERIFIED' | 'PENDING' | 'EXEMPT';
   paymentAmount?: number;
+}
+
+export interface PlayerBonus {
+  teamId: string;
+  amount: number;
 }
 
 export interface Team {

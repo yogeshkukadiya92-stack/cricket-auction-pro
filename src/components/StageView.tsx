@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Check, Copy, ListChecks, Maximize2, Timer } from 'lucide-react';
-import { AuctionRules, BidRecord, CurrencyType, Player, Team } from '../types';
+import { AuctionRules, BidRecord, CurrencyType, Player, PlayerBonus, Team } from '../types';
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
 import { copyText, publicLink } from '../ui/kit';
@@ -10,11 +10,12 @@ import { PlayerCard3D } from './PlayerCard3D';
 import { StageAuctionSummary } from './StageAuctionSummary';
 import { StageBidControls } from './StageBidControls';
 import { TeamLogo } from './TeamLogo';
+import { useAuctionCountdown } from '../utils/useAuctionCountdown';
 
 interface StageViewProps {
   tournamentName?: string;
   tournamentId?: string;
-  timerSeconds?: number;
+  deadlineAt?: number | null;
   currency?: CurrencyType;
   currentPlayer: Player | null;
   currentBid: number;
@@ -30,6 +31,7 @@ interface StageViewProps {
   allPlayers?: Player[];
   rules?: AuctionRules;
   auctionBusy?: boolean;
+  playerBonuses: PlayerBonus[];
   onPlaceBid?: (team: Team, amount: number) => void;
   onSold?: () => void;
   onUnsold?: () => void;
@@ -39,31 +41,17 @@ interface StageViewProps {
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 export const StageView: React.FC<StageViewProps> = ({
-  tournamentName = 'Live Auction', tournamentId, timerSeconds = 15, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
-  isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onNextPlayer, onSelectPlayer,
+  tournamentName = 'Live Auction', tournamentId, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
+  isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onNextPlayer, onSelectPlayer,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(timerSeconds);
-  const [running, setRunning] = useState(false);
   const isUnsold = Boolean(unsoldPlayer);
   const price = (value: number) => formatAuctionPrice(value, currency);
-
-  useEffect(() => { setTimeLeft(timerSeconds); setRunning(false); }, [currentPlayer?.id, timerSeconds]);
+  const timeLeft = useAuctionCountdown(currentBid > 0 && !isSold && !isUnsold ? deadlineAt : null);
   useEffect(() => {
-    if (!running) return;
-    if (timeLeft <= 0) { setRunning(false); return; }
-    const timeout = window.setTimeout(() => {
-      if (timeLeft <= 4 && timeLeft > 1) sounds.playTick();
-      setTimeLeft(timeLeft - 1);
-    }, 1000);
-    return () => window.clearTimeout(timeout);
-  }, [running, timeLeft]);
-  // Every new bid restarts the clock.
-  useEffect(() => {
-    if (currentBid > 0 && !isSold && !isUnsold) { setTimeLeft(timerSeconds); setRunning(true); }
-    if (currentBid === 0) { setTimeLeft(timerSeconds); setRunning(false); }
-  }, [currentBid, isSold, isUnsold, timerSeconds]);
+    if (timeLeft !== null && timeLeft <= 4 && timeLeft > 1) sounds.playTick();
+  }, [timeLeft]);
 
   useEffect(() => {
     if (!isSold || !lastSoldInfo) return;
@@ -85,7 +73,7 @@ export const StageView: React.FC<StageViewProps> = ({
 
   if (summaryOpen) return <StageAuctionSummary players={allPlayers} teams={allTeams} tournamentName={tournamentName} currency={currency} busy={auctionBusy} onReverseSale={onReverseSale} onBack={() => setSummaryOpen(false)} />;
 
-  const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} tournamentId={tournamentId} onSelectPlayer={onSelectPlayer} teams={allTeams} players={allPlayers} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy || isSold || isUnsold} onBid={onPlaceBid} onSold={onSold} onUnsold={onUnsold} onUndo={onUndoBid} onNext={onNextPlayer} /> : null;
+  const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} tournamentId={tournamentId} onSelectPlayer={onSelectPlayer} teams={allTeams} players={allPlayers} playerBonuses={playerBonuses} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy || isSold || isUnsold} onBid={onPlaceBid} onSold={onSold} onUnsold={onUnsold} onUndo={onUndoBid} onNext={onNextPlayer} /> : null;
 
   const toolbar = <div className="stage-share flex flex-wrap items-center justify-end gap-2">
     <button onClick={() => setSummaryOpen(true)} className="btn btn-ghost"><ListChecks className="w-4 h-4" />{soldCount}/{allPlayers.length} sold</button>
@@ -106,7 +94,7 @@ export const StageView: React.FC<StageViewProps> = ({
     </div>;
   }
 
-  const urgent = running && timeLeft <= 5;
+  const urgent = timeLeft !== null && timeLeft <= 5;
   return (
     <div className="auction-stage relative">
       {toolbar}
@@ -117,7 +105,10 @@ export const StageView: React.FC<StageViewProps> = ({
         <div className="flex flex-col min-w-0 min-h-0">
           <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-white/10">
             <span className="inline-flex items-center gap-2 text-sm font-extrabold text-red-400"><span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />Live<span className="hidden sm:inline text-slate-400 normal-case font-semibold tracking-normal truncate">· {tournamentName}</span></span>
-            <span role="timer" aria-label="Time left" className={`inline-flex items-center gap-2 score text-4xl leading-tight ${urgent ? 'text-red-400' : 'text-white'}`}><Timer className="w-6 h-6" />{clock(timeLeft)}</span>
+            {timeLeft !== null ? <span role="timer" aria-label="Time left" className={`inline-flex items-center gap-2 score text-4xl leading-tight ${urgent ? 'text-red-400' : 'text-white'}`}><Timer className="w-6 h-6" />{clock(timeLeft)}</span> : currentPlayer && !isSold && !isUnsold && (
+              !deadlineAt && onSelectPlayer ? <button className="btn btn-primary" disabled={auctionBusy} onClick={() => onSelectPlayer(currentPlayer)}>Open bidding</button>
+                : <span className="text-sm text-slate-300">Waiting for first bid</span>
+            )}
           </div>
 
           <div className="relative flex-1 p-5 sm:p-8 flex flex-col justify-[safe_center] min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>

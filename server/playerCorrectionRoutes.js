@@ -5,7 +5,7 @@ import { normalizeMobile } from '../shared/registrationValidation.js';
 import { approveRegistration } from '../shared/playerApproval.js';
 import { compressRecordImages } from './imageCompression.js';
 
-export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns }) {
+export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate = () => {} }) {
 app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (req, res) => {
   const { id, playerId } = req.params;
   const { name, mobile, lotOrder } = req.body || {};
@@ -102,7 +102,7 @@ app.post('/api/tournaments/:id/player-correction', requireUser, async (req, res)
       if (!archived.rowCount || rows.rows.some(r => r.data.id === playerId)) throw new Error('Deleted player unavailable or already restored');
       const original = archived.rows[0].data;
       if (rows.rows.some(r => normalizeMobile(r.data.mobile) && normalizeMobile(r.data.mobile) === normalizeMobile(original.mobile))) throw new Error('Mobile number already registered');
-      const { soldPrice, soldToTeamId, ...restored } = original;
+      const { soldPrice, soldToTeamId, saleBonus, ...restored } = original;
       changedPlayer = await compressRecordImages(approveRegistration({ ...restored, status: 'AVAILABLE' }), ['photoUrl', 'paymentScreenshotUrl']);
       await client.query('INSERT INTO players(tournament_id,id,data) VALUES($1,$2,$3)', [req.params.id, playerId, changedPlayer]);
       await client.query('DELETE FROM deleted_players WHERE tournament_id=$1 AND id=$2', [req.params.id, playerId]);
@@ -118,10 +118,11 @@ app.post('/api/tournaments/:id/player-correction', requireUser, async (req, res)
       } else await client.query('UPDATE players SET data=$3 WHERE tournament_id=$1 AND id=$2', [req.params.id, playerId, result.player]);
     }
     // Remove stale bids and selection for the corrected player.
-    await client.query("UPDATE tournament_live_state SET data=data || '{\"currentPlayerId\":\"\",\"currentBid\":0,\"leadingTeam\":null,\"bidsHistory\":[],\"lastEvent\":null}'::jsonb WHERE tournament_id=$1 AND data->>'currentPlayerId'=$2", [req.params.id, playerId]);
+    await client.query("UPDATE tournament_live_state SET data=(data - 'deadlineAt' - 'playerBonuses') || '{\"currentPlayerId\":\"\",\"currentBid\":0,\"leadingTeam\":null,\"bidsHistory\":[],\"lastEvent\":null}'::jsonb WHERE tournament_id=$1 AND data->>'currentPlayerId'=$2", [req.params.id, playerId]);
     const live = await client.query('SELECT data FROM tournament_live_state WHERE tournament_id=$1', [req.params.id]);
     await client.query('COMMIT');
     res.set('Cache-Control', 'no-store');
+    publishAuctionUpdate(req.params.id);
     res.json({ success: true, player: changedPlayer && projectMedia('players', {data:changedPlayer}), removedPlayerId: action === 'DELETE' ? playerId : null, teams: changedTeams.map(data => projectMedia('teams', {data})), liveState: compactLiveState(live.rows[0]?.data, req.params.id) });
   } catch (err) { await client.query('ROLLBACK'); res.status(409).json({ error: err.message }); }
   finally { client.release(); }

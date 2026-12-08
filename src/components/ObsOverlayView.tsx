@@ -1,12 +1,13 @@
 import { formatAuctionPrice } from '../utils/currency';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { Player, Team, BidRecord } from '../types';
+import { useAuctionCountdown } from '../utils/useAuctionCountdown';
 import { Timer, Flame, CheckCircle2 } from 'lucide-react';
 import { TeamLogo, isImageLogo } from './TeamLogo';
 
 interface ObsOverlayViewProps {
-  timerSeconds?: number;
+  deadlineAt?: number | null;
   currency?: import('../types').CurrencyType;
   currentPlayer: Player | null;
   currentBid: number;
@@ -18,7 +19,7 @@ interface ObsOverlayViewProps {
 }
 
 export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
-  timerSeconds = 15,
+  deadlineAt,
   currency = 'INR',
   currentPlayer,
   currentBid,
@@ -27,25 +28,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   isUnsold,
   lastSoldInfo,
 }) => {
-  const [timeLeft, setTimeLeft] = useState(timerSeconds);
-
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    if (timeLeft > 0 && !isSold && !isUnsold) {
-      interval = setInterval(() => {
-        setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [timeLeft, isSold, isUnsold]);
-
-  useEffect(() => {
-    if (currentBid > 0) {
-      setTimeLeft(timerSeconds);
-    }
-  }, [currentBid]);
-
-  useEffect(() => { setTimeLeft(timerSeconds); }, [currentPlayer?.id, timerSeconds]);
+  const timeLeft = useAuctionCountdown(currentBid > 0 && !isSold && !isUnsold ? deadlineAt : null);
 
   // Confetti trigger
   useEffect(() => {
@@ -88,7 +71,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
             {/* Countdown Badge */}
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-mono">
               <Timer className="w-3.5 h-3.5 text-gold-400" />
-              <span>{timeLeft}s</span>
+              <span>{timeLeft === null ? (isSold ? 'Sold' : isUnsold ? 'Unsold' : 'Waiting for first bid') : `${timeLeft}s`}</span>
             </div>
           </div>
 

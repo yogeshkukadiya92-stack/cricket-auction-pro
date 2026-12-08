@@ -24,7 +24,7 @@ export function StageAuctionSummary({ players, teams, tournamentName, currency, 
     const label = status === 'AVAILABLE' ? 'Make available' : 'Mark unsold';
     const confirmed = await ask({
       title: `Reverse ${player.name}’s sale?`,
-      body: `Return ${money(player.soldPrice || 0)} to ${team?.name || 'the winning team'} and move the player to ${status.toLowerCase()}.`,
+      body: `Return ${money((player.soldPrice || 0) - (player.saleBonus || 0))} to ${team?.name || 'the winning team'} and move the player to ${status.toLowerCase()}.`,
       confirmLabel: label,
     });
     if (confirmed) onReverseSale(player, status);
@@ -32,7 +32,7 @@ export function StageAuctionSummary({ players, teams, tournamentName, currency, 
   const sold = players.filter(p => p.status === 'SOLD');
   const unsold = players.filter(p => p.status === 'UNSOLD');
   const remaining = players.filter(p => p.status === 'AVAILABLE' || p.status === 'IN_AUCTION');
-  const spent = sold.reduce((sum, player) => sum + (player.soldPrice || 0), 0);
+  const spent = sold.reduce((sum, player) => sum + (player.soldPrice || 0) - (player.saleBonus || 0), 0);
   const stats: [Filter, string, number][] = [['ALL','Total players',players.length],['SOLD','Sold',sold.length],['UNSOLD','Unsold',unsold.length],['REMAINING','Remaining',remaining.length]];
   const visible = players.filter(player => {
     const matchesSearch = player.name.toLowerCase().includes(search.trim().toLowerCase());
@@ -48,7 +48,7 @@ export function StageAuctionSummary({ players, teams, tournamentName, currency, 
     <div className="flex flex-wrap justify-between gap-3 rounded-2xl bg-white/5 p-4"><span>Total spent: <strong className="text-gold-400">{money(spent)}</strong></span><span>Remaining team purse: <strong>{money(teams.reduce((sum,t) => sum + t.remainingPurse, 0))}</strong></span></div>
     <section aria-label="Team purchase summary" className="space-y-3"><h2 className="font-bold text-lg">Teams & purchases</h2>{!teams.length && <p className="text-sm text-slate-400">No franchises added yet.</p>}<div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">{teams.map(team => {
       const acquired = sold.filter(p => p.soldToTeamId === team.id);
-      const teamSpent = acquired.reduce((sum,p) => sum + (p.soldPrice || 0),0);
+      const teamSpent = acquired.reduce((sum,p) => sum + (p.soldPrice || 0) - (p.saleBonus || 0),0);
       return <button key={team.id} aria-pressed={teamId === team.id} onClick={() => { setTeamId(teamId === team.id ? '' : team.id); setFilter('SOLD'); }} className={`text-left p-4 rounded-2xl border ${teamId === team.id ? 'border-gold-400 bg-gold-500/10' : 'border-white/10 bg-white/5'}`}><div className="flex items-center gap-3"><TeamLogo logo={team.logo} name={team.name} className="w-10 h-10 text-3xl" /><div className="min-w-0"><h3 className="font-black break-words">{team.shortCode || team.name}</h3><p className="text-xs text-slate-400 break-words">{team.name}</p></div></div><p className="mt-3 text-sm">Bought <strong>{acquired.length}</strong> players</p><p className="text-xs text-slate-400 mt-1">Spent: {money(teamSpent)}</p><p className="text-xs text-emerald-300 mt-1">Purse left: {money(team.remainingPurse)}</p></button>;
     })}</div></section>
     <section className="space-y-3"><div className="flex flex-wrap justify-between gap-3 items-center"><h2 className="font-bold text-lg">{teamId ? teams.find(t => t.id === teamId)?.name : stats.find(([value]) => value === filter)?.[1]} · {visible.length} players</h2><input aria-label="Search summary players" placeholder="Search player name…" value={search} onChange={e => setSearch(e.target.value)} className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm w-full sm:w-64" /></div>

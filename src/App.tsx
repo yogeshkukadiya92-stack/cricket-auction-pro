@@ -18,6 +18,7 @@ import {
   Team,
   Player,
   BidRecord,
+  PlayerBonus,
   ViewMode,
   User,
 } from './types';
@@ -81,6 +82,7 @@ function AppContent() {
   const appliedNavigation = useRef('');
   const snapshotVersions = useRef<Record<string, { players: string; teams: string }>>({});
   const seenAuctionEvent = useRef('');
+  const auctionEventTimer = useRef<number | undefined>(undefined);
   const serverTournaments = useRef('');
   const serverTeams = useRef('');
   const serverPlayers = useRef('');
@@ -231,6 +233,8 @@ function AppContent() {
 
   // Live Auction State
   const [currentPlayerId, setCurrentPlayerId] = useState<string>('');
+  const [playerBonuses, setPlayerBonuses] = useState<PlayerBonus[]>([]);
+  const [deadlineAt, setDeadlineAt] = useState<number | null>(null);
   const [currentBid, setCurrentBid] = useState<number>(0);
   const [leadingTeam, setLeadingTeam] = useState<Team | null>(null);
   const [bidsHistory, setBidsHistory] = useState<BidRecord[]>([]);
@@ -424,6 +428,8 @@ function AppContent() {
       }
       setCurrentPlayerId(state.currentPlayerId || '');
       setCurrentBid(state.currentBid || 0);
+      setDeadlineAt(state.deadlineAt ?? null);
+      setPlayerBonuses(state.playerBonuses || []);
       setLeadingTeam(state.leadingTeam || null);
       setBidsHistory(state.bidsHistory || []);
       setLoadedLiveTournamentId(activeTournamentId);
@@ -568,14 +574,19 @@ function AppContent() {
   const consumeAuctionEvent = (event: any) => {
     if (!event || event.id === seenAuctionEvent.current) return;
     seenAuctionEvent.current = event.id;
+    window.clearTimeout(auctionEventTimer.current);
+    setIsSold(false);
+    setLastSoldInfo(null);
+    setUnsoldPlayer(null);
     const elapsed = Date.now() - event.timestamp;
     if (elapsed > 3800) return;
     if (event.type === 'SOLD' && event.player && event.team) {
       setLastSoldInfo({ player: event.player, team: event.team, price: event.price });
       setIsSold(true);
-      setTimeout(() => { setIsSold(false); setLastSoldInfo(null); }, Math.max(0, 3800 - elapsed));
+      auctionEventTimer.current = window.setTimeout(() => { setIsSold(false); setLastSoldInfo(null); }, Math.max(0, 3800 - elapsed));
     } else if (event.type === 'UNSOLD' && elapsed < 2800) {
-      setUnsoldPlayer(event.player); setTimeout(() => setUnsoldPlayer(null), Math.max(0, 2800 - elapsed));
+      setUnsoldPlayer(event.player);
+      auctionEventTimer.current = window.setTimeout(() => setUnsoldPlayer(null), 2800 - elapsed);
     }
   };
 
@@ -583,9 +594,17 @@ function AppContent() {
     const state = data.liveState || {};
     auctionRevision.current = state.revision || '';
     cacheSnapshot(bidKey + '/live', { liveState: state });
-    consumeAuctionEvent(state.lastEvent);
+    if (state.lastEvent) consumeAuctionEvent(state.lastEvent);
+    else if (state.deadlineAt) {
+      window.clearTimeout(auctionEventTimer.current);
+      setIsSold(false);
+      setLastSoldInfo(null);
+      setUnsoldPlayer(null);
+    }
     setCurrentPlayerId(state.currentPlayerId || '');
     setCurrentBid(state.currentBid || 0);
+    setDeadlineAt(state.deadlineAt ?? null);
+    setPlayerBonuses(state.playerBonuses || []);
     setLeadingTeam(state.leadingTeam || null);
     setBidsHistory(state.bidsHistory || []);
     if (data.teams) setTeams(prev => { const next = [...prev.filter(t => t.tournamentId !== id), ...data.teams]; serverTeams.current = JSON.stringify(next); return next; });
@@ -644,7 +663,7 @@ function AppContent() {
   };
 
   const runAuctionCommand = async (action: string, extra: Record<string, unknown> = {}) => {
-    if (settling.current || !liveReady) return;
+    if (settling.current || !liveReady || loadedLiveTournamentId !== activeTournamentId) return false;
     settling.current = true;
     setAuctionBusy(true);
     const id = activeTournamentId;
@@ -661,21 +680,23 @@ function AppContent() {
       if (previewUndo) updateBid(bidsHistory.slice(1));
       if (!undo) await dbService.flushSync();
       await flushBids();
-      if (currentScope.current !== bidKey || action === 'SYNC') return;
+      if (currentScope.current !== bidKey || action === 'SYNC') return false;
       const data = await requestJson(path + '/auction', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, playerId: currentPlayerId, ...extra }),
       });
-      if (currentScope.current === bidKey) applyAuctionSnapshot(data, id);
+      if (currentScope.current === bidKey) { applyAuctionSnapshot(data, id); return true; }
     } catch (error) {
       if (currentScope.current === bidKey) {
         if (previewUndo) {
           updateBid(bidsHistory);
           setLeadingTeam(leadingTeam);
         }
+        if (action === 'ADJUST_PURSE' || action === 'SET_PLAYER_BONUS') throw error;
         notify((error as Error).message, 'warn');
       }
     } finally { settling.current = false; setAuctionBusy(false); }
+    return false;
   };
   useEffect(() => {
     if (!liveReady || loadedLiveTournamentId !== activeTournamentId) return;
@@ -688,7 +709,7 @@ function AppContent() {
   const handlePlaceBid = (team: Team, amount: number) => {
     if (settling.current || !liveReady || loadedLiveTournamentId !== activeTournamentId) return;
     if (!currentPlayer) return;
-    const budget = getBidBudget(team, activePlayers, withSlotReserve(rules, currentPlayer.basePrice));
+    const budget = getBidBudget(team, activePlayers, withSlotReserve(rules, currentPlayer.basePrice), playerBonuses.find(entry => entry.teamId === team.id)?.amount);
     if (budget.squadComplete || amount > budget.maxBid) {
       notify(budget.squadComplete ? 'Squad full. No further bids allowed.' : 'Bid exceeds the team maximum.', 'warn');
       return;
@@ -719,23 +740,31 @@ function AppContent() {
   // Display and paddle clients read the same authoritative auction state.
   useEffect(() => {
     if (!dataReady || !activeTournamentId || !['STAGE', 'AUCTIONEER', 'PADDLE', 'OBS', 'PUBLIC_SUMMARY', 'PLAYERS', 'TEAMS', 'SQUADS', 'TOURNAMENT_OVERVIEW'].includes(viewMode)) return;
+    const isStage = viewMode === 'STAGE';
+    if (isStage && loadedLiveTournamentId !== activeTournamentId) return;
     let cancelled = false;
     let refreshing = false;
+    let updatePending = false;
     let failures = 0;
     let retryAt = 0;
     const liveView = ['STAGE', 'AUCTIONEER', 'PADDLE', 'OBS', 'PUBLIC_SUMMARY'].includes(viewMode);
     const interval = liveView ? 2000 : 5000;
     const poll = createJsonPoller();
+    const path = `/api/tournaments/${encodeURIComponent(activeTournamentId)}`;
     let controller: AbortController | undefined;
-    const refresh = async () => {
-      if (cancelled || refreshing || document.visibilityState === 'hidden' || navigator.onLine === false || Date.now() < retryAt || settling.current || readBids().bids.length || dbService.hasPending()) return;
+    const refresh = async (pushed = false) => {
+      if (cancelled || (!pushed && document.visibilityState === 'hidden') || navigator.onLine === false || Date.now() < retryAt || settling.current || readBids().bids.length || dbService.hasPending()) return;
+      if (refreshing) {
+        if (pushed) updatePending = true;
+        return;
+      }
       refreshing = true;
       try {
         const revision = mutationRevision.current;
         const versions = snapshotVersions.current[activeTournamentId];
         const query = new URLSearchParams(versions ? { playersVersion: versions.players, teamsVersion: versions.teams } : {});
         controller = new AbortController();
-        const data = await poll(`/api/tournaments/${encodeURIComponent(activeTournamentId)}/snapshot?${query}`, { cache: 'no-store', signal: controller.signal }, 10000);
+        const data = await poll(`${path}/snapshot?${query}`, { cache: 'no-store', signal: controller.signal }, 10000);
         failures = 0;
         retryAt = 0;
         if (!data) return;
@@ -746,25 +775,37 @@ function AppContent() {
       } catch {
         failures = Math.min(failures + 1, 4);
         retryAt = Date.now() + Math.min(interval * 2 ** failures, 30000);
+      } finally {
+        refreshing = false;
+        if (updatePending) {
+          updatePending = false;
+          void refresh(true);
+        }
       }
-      finally { refreshing = false; }
     };
     const reconnect = () => {
       retryAt = 0;
       void refresh();
     };
+    const stream = isStage && typeof EventSource !== 'undefined' ? new EventSource(`${path}/auction-updates`) : null;
+    stream?.addEventListener('ready', () => {
+      retryAt = 0;
+      void refresh(true);
+    });
+    stream?.addEventListener('auction-change', () => void refresh(true));
     void refresh();
-    const timer = setInterval(refresh, interval);
+    const timer = setInterval(() => void refresh(), interval);
     window.addEventListener('online', reconnect);
-    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', reconnect);
     return () => {
       cancelled = true;
+      stream?.close();
       controller?.abort();
       clearInterval(timer);
       window.removeEventListener('online', reconnect);
-      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('visibilitychange', reconnect);
     };
-  }, [viewMode, dataReady, activeTournamentId]);
+  }, [viewMode, dataReady, activeTournamentId, loadedLiveTournamentId]);
 
   // Random Draw
   const handleRandomDraw = () => {
@@ -1007,7 +1048,7 @@ function AppContent() {
   if (viewMode === 'OBS' && new URLSearchParams(window.location.search).has('tournamentId')) {
     if (!publicSummary) return <main className="sr-only" role="status">{dataError || 'Loading auction…'}</main>;
     const state = (publicSummary as any).liveState || {};
-    return <ObsOverlayView timerSeconds={publicSummary.tournament.rules?.timerSeconds} currency={publicSummary.tournament.rules?.currency} currentPlayer={publicSummary.players.find(p => p.id === state.currentPlayerId) || null} currentBid={state.currentBid || 0} leadingTeam={publicSummary.teams.find(t => t.id === state.leadingTeam?.id) || null} bidsHistory={[]} isSold={isSold} isUnsold={isUnsold} lastSoldInfo={lastSoldInfo} />;
+    return <ObsOverlayView deadlineAt={state.deadlineAt} currency={publicSummary.tournament.rules?.currency} currentPlayer={publicSummary.players.find(p => p.id === state.currentPlayerId) || null} currentBid={state.currentBid || 0} leadingTeam={publicSummary.teams.find(t => t.id === state.leadingTeam?.id) || null} bidsHistory={[]} isSold={isSold} isUnsold={isUnsold} lastSoldInfo={lastSoldInfo} />;
   }
   // Paint the entry screen immediately; the session check finishes in the background.
   if (!currentUser) return <LandingScreen onPlayer={enterPlayerMode} onOrganizer={() => { setAuthInitialMode('LOGIN'); setIsAuthModalOpen(true); }} onAdmin={() => { setAuthInitialMode('ADMIN_LOGIN'); setIsAuthModalOpen(true); }} onRegister={() => { setAuthInitialMode('REGISTER'); setIsAuthModalOpen(true); }}><AuthModal initialMode={authInitialMode} isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onSuccess={handleLoginSuccess} /></LandingScreen>;
@@ -1027,7 +1068,7 @@ function AppContent() {
         </button>
 
         <ObsOverlayView
-          timerSeconds={rules.timerSeconds}
+          deadlineAt={deadlineAt}
           currency={rules.currency}
           currentPlayer={currentPlayer}
           currentBid={currentBid}
@@ -1119,9 +1160,10 @@ function AppContent() {
 
         {viewMode === 'STAGE' && (
           <StageView
+            playerBonuses={playerBonuses}
             tournamentName={tournament.name}
             tournamentId={tournament.id}
-            timerSeconds={rules.timerSeconds}
+            deadlineAt={deadlineAt}
             currency={rules.currency}
             currentPlayer={currentPlayer}
             currentBid={currentBid}
@@ -1146,6 +1188,7 @@ function AppContent() {
 
         {viewMode === 'AUCTIONEER' && (
           <AuctioneerConsole
+            deadlineAt={deadlineAt}
             currentPlayer={currentPlayer}
             currentBid={currentBid}
             leadingTeam={leadingTeam}
@@ -1160,6 +1203,9 @@ function AppContent() {
             onRandomDraw={handleRandomDraw}
             onOpenFortuneWheel={() => setIsFortuneWheelOpen(true)}
             onReverseSale={handleReverseSale}
+            playerBonuses={playerBonuses}
+            onAdjustPurse={(team, amount) => runAuctionCommand('ADJUST_PURSE', { teamId: team.id, expectedAmount: team.totalPurse, amount })}
+            onSetPlayerBonus={(teamId, playerId, expectedAmount, amount) => runAuctionCommand('SET_PLAYER_BONUS', { teamId, playerId, expectedAmount, amount })}
             onLaunchAcceleratedRound={handleLaunchAcceleratedRound}
             busy={auctionBusy || !liveReady}
             onOpenPlayers={() => selectViewMode('PLAYERS')}
@@ -1172,6 +1218,7 @@ function AppContent() {
 
         {viewMode === 'PADDLE' && (
           <TeamPaddleView
+            playerBonuses={playerBonuses}
             allTeams={activeTeams}
             currentPlayer={currentPlayer}
             currentBid={currentBid}

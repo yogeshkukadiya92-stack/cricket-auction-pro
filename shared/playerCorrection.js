@@ -6,9 +6,9 @@ export function correctPlayer(players, teams, playerId, action, teamId, amount, 
   if (player.status === 'SOLD') {
     const previous = nextTeams.find(t => t.id === player.soldToTeamId);
     if (!previous) throw new Error('Previous team not found');
-    previous.remainingPurse += player.soldPrice || 0;
+    previous.remainingPurse += (player.soldPrice || 0) - (player.saleBonus || 0);
   }
-  const { soldPrice, soldToTeamId, ...clean } = player;
+  const { soldPrice, soldToTeamId, saleBonus, ...clean } = player;
   let corrected = { ...clean, status: action === 'SOLD' ? 'SOLD' : action === 'UNSOLD' ? 'UNSOLD' : 'AVAILABLE' };
   if (action === 'SOLD') {
     const team = nextTeams.find(t => t.id === teamId);

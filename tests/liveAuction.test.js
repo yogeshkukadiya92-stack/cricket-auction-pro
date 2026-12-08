@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import compression from 'compression';
+import { registerAuctionUpdates } from '../server/auctionUpdates.js';
 import { registerAuctionRoutes } from '../server/auctionRoutes.js';
 
 test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall and reset', async t => {
@@ -9,7 +11,9 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   let tournamentBasePrice = 100;
   const queries = [];
   let state = {}; const rules = { minPlayersPerTeam:2,maxPlayersPerTeam:2,minimumPlayerReserve:100 };
-  const pool = { connect: async () => {
+  const pool = { query: async (_sql, [now]) => ({
+    rows: state.deadlineAt && state.deadlineAt <= now ? [{ tournament_id: 't1', revision: state.revision }] : [],
+  }), connect: async () => {
     let before;
     return { release(){}, query: async(sql,values=[]) => {
       queries.push(sql);
@@ -22,7 +26,7 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
       if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.filter(team=>!values[1] || team.id===values[1]).map(data=>({data:structuredClone(data)}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM tournament_live_state'))return{rows:[{data:structuredClone(state)}]};
       if(sql.startsWith('SELECT'))return{rows:[{id:'t1'}]};
-      if(sql.startsWith('UPDATE players p')) { const patches=JSON.parse(values[1]); players=players.map(p=>{const patch=patches.find(x=>x.id===p.id);if(!patch)return p;const {soldPrice,soldToTeamId,...rest}=p;return {...rest,...patch};}); }
+      if(sql.startsWith('UPDATE players p')) { const patches=JSON.parse(values[1]); players=players.map(p=>{const patch=patches.find(x=>x.id===p.id);if(!patch)return p;const {soldPrice,soldToTeamId,saleBonus,...rest}=p;return {...rest,...patch};}); }
       else if(sql.startsWith('UPDATE teams t')) { const patches=JSON.parse(values[1]); teams=teams.map(team=>({...team,...patches.find(x=>x.id===team.id)})); }
       else if(sql.startsWith('UPDATE players'))players=players.map(p=>p.id===values[1]?values[2]:p);
       else if(sql.startsWith('UPDATE teams'))teams=teams.map(team=>team.id===values[1]?values[2]:team);
@@ -31,11 +35,42 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
       return{rows:[]};
     }};
   }};
-  const app=express();app.use(express.json());registerAuctionRoutes(app,{pool,requireUser:(req,res,next)=>{req.user={id:'owner'};next();},owns:async id=>id==='t1'});
+  const app = express();
+  app.use(compression({ threshold: 0 }));
+  app.use(express.json());
+  const auth = {
+    requireUser: (req, _res, next) => { req.user = { id: 'owner' }; next(); },
+    owns: async id => id === 't1',
+  };
+  const publishAuctionUpdate = registerAuctionUpdates(app, auth);
+  const expireLots = registerAuctionRoutes(app, { pool, ...auth, publishAuctionUpdate });
   const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   const command=async(action,extra={})=>{const response=await fetch(`http://127.0.0.1:${server.address().port}/api/tournaments/t1/auction`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,playerId:state.currentPlayerId,...extra})});return{status:response.status,data:await response.json()};};
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:error.message}));
-  assert.equal((await command('SELECT',{playerId:'p1'})).status,200);
+  const base = `http://127.0.0.1:${server.address().port}/api/tournaments`;
+  assert.equal((await fetch(`${base}/other/auction-updates`)).status, 404);
+  const stream = await fetch(`${base}/t1/auction-updates`, { signal: AbortSignal.timeout(2000) });
+  assert.match(stream.headers.get('content-type'), /text\/event-stream/);
+  const reader = stream.body.getReader();
+  try {
+    const decoder = new TextDecoder();
+    const readEvent = async () => {
+      let event = '';
+      while (!event.includes('\n\n')) {
+        const { done, value } = await reader.read();
+        assert.equal(done, false);
+        event += decoder.decode(value, { stream: true });
+      }
+      return event;
+    };
+    assert.match(await readEvent(), /event: ready/);
+    assert.equal((await command('SELECT', { playerId: 'p1' })).status, 200);
+    assert.match(await readEvent(), /event: auction-change/);
+    assert.equal(state.currentPlayerId, 'p1');
+    assert.equal(queries.at(-1), 'COMMIT');
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
   tournamentBasePrice = 500;
   assert.equal((await command('BID', { teamId: 'k11', amount: 100 })).status, 409);
   assert.equal((await command('BID', { teamId: 'k11', amount: 500 })).status, 200);
@@ -101,5 +136,60 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
     await command('UNDO');
     if (newStatus === 'AVAILABLE') await command('SELECT', { playerId: 'p1' });
   }
+
+  await command('RESET');
+  rules.timerSeconds = 50;
+  await command('SELECT', { playerId: 'p1' });
+  assert.ok(state.deadlineAt > Date.now() + 45000, 'Opening window uses the configured duration');
+  state.deadlineAt = Date.now() + 4000;
+  assert.equal((await command('BID', { teamId: 'k11', amount: 100 })).status, 200);
+  assert.ok(state.deadlineAt > Date.now() + 45000, 'First accepted bid starts a fresh window');
+  state.deadlineAt = Date.now() + 4000;
+  assert.equal((await command('BID', { teamId: 'k11', amount: 200 })).status, 200);
+  assert.ok(state.deadlineAt > Date.now() + 45000, 'A higher bid restarts the window');
+  state.deadlineAt = Date.now() - 1;
+  assert.equal((await command('BID', { teamId: 'k11', amount: 300 })).status, 409);
+  await expireLots();
+  await expireLots();
+  assert.equal(state.lastEvent.type, 'SOLD');
+  assert.equal(state.lastEvent.price, 200);
+  assert.equal(teams[0].remainingPurse, 800, 'Automatic sale charges the purse once');
+
+  assert.equal(state.currentPlayerId, 'p2');
+  assert.equal(state.deadlineAt, undefined, 'The next lot waits for the host to open bidding');
+  await command('SELECT', { playerId: 'p2' });
+  state.deadlineAt = Date.now() - 1;
+  await expireLots();
+  assert.equal(state.lastEvent.type, 'UNSOLD');
+  assert.equal(players.find(p => p.id === 'p2').status, 'UNSOLD');
+  assert.equal(teams[0].remainingPurse, 800);
+
+  const changePurse = (expectedAmount, amount) => command('ADJUST_PURSE', { teamId: 'k11', expectedAmount, amount });
+  assert.equal((await changePurse(1000, 1100)).status, 200);
+  assert.equal((await changePurse(1000, 1100)).status, 409);
+  assert.equal((await changePurse(1100, 1050)).status, 200);
+  assert.equal((await changePurse(1050, 100)).status, 409);
+  assert.equal(teams[0].remainingPurse, 850);
+
+  await command('RESET');
+  const setBonus = (playerId, expectedAmount, amount) => command('SET_PLAYER_BONUS', { teamId: 'k11', playerId, expectedAmount, amount });
+  await command('SELECT', { playerId: 'p1' });
+  assert.equal((await setBonus('p2', 0, 200)).status, 409);
+  assert.equal((await setBonus('p1', 0, 200)).status, 200);
+  assert.equal(teams[0].remainingPurse, 1050);
+  assert.equal((await command('SELECT', { playerId: 'p2' })).status, 200);
+  assert.equal((await command('BID', { teamId: 'k11', amount: 1200 })).status, 409);
+  await command('SELECT', { playerId: 'p1' });
+  assert.equal((await setBonus('p1', 0, 200)).status, 200);
+  assert.equal((await command('BID', { teamId: 'k11', amount: 1200 })).status, 200);
+  assert.equal((await setBonus('p1', 200, 0)).status, 409);
+  assert.equal((await changePurse(1050, 900)).status, 409);
+  assert.equal((await command('SOLD', { teamId: 'k11', amount: 1200 })).status, 200);
+  assert.equal(state.playerBonuses, undefined);
+  assert.equal(players.find(p => p.id === 'p1').saleBonus, 200);
+  assert.equal(teams[0].remainingPurse, 50);
+  assert.equal((await command('REVERSE_SALE', { ...reverse, amount: 1200 })).status, 200);
+  assert.equal(teams[0].remainingPurse, 1050);
+  assert.equal(players.find(p => p.id === 'p1').saleBonus, undefined);
 
 });

@@ -204,7 +204,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
           <Tile label="Sold" value={soldPlayers.length} tone="lime" onClick={() => openDetails('Total Sold')} active={detailFilter === 'Total Sold'} />
           <Tile label="Waiting" value={availablePlayers.length} onClick={() => openDetails('Pending Auction')} active={detailFilter === 'Pending Auction'} />
           <Tile label="Unsold" value={unsoldPlayers.length} tone={unsoldPlayers.length ? 'red' : 'default'} onClick={() => openDetails('Unsold')} active={detailFilter === 'Unsold'} />
-          <div className="col-span-2 sm:col-span-1"><Tile label="Spent" value={formatPrice(soldPlayers.reduce((acc, p) => acc + (p.soldPrice || 0), 0))} onClick={() => openDetails('Total Purse Spent')} active={detailFilter === 'Total Purse Spent'} /></div>
+          <div className="col-span-2 sm:col-span-1"><Tile label="Spent" value={formatPrice(soldPlayers.reduce((acc, p) => acc + (p.soldPrice || 0) - (p.saleBonus || 0), 0))} onClick={() => openDetails('Total Purse Spent')} active={detailFilter === 'Total Purse Spent'} /></div>
         </div>
 
         <details className="tile p-4">
@@ -258,7 +258,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
             <div className="space-y-2">
               {teams.map((team) => {
                 const teamSold = soldPlayers.filter((p) => p.soldToTeamId === team.id);
-                const spent = teamSold.reduce((acc, p) => acc + (p.soldPrice || 0), 0);
+                const spent = teamSold.reduce((acc, p) => acc + (p.soldPrice || 0) - (p.saleBonus || 0), 0);
                 const remaining = team.remainingPurse ?? (team.totalPurse - spent);
                 const pct = Math.max(0, Math.min(100, (remaining / (team.totalPurse || 1)) * 100));
 
