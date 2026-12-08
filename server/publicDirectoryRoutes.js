@@ -1,6 +1,7 @@
 import { sendConditionalJson } from './conditionalJson.js';
 import { compressUploadedImage } from './imageCompression.js';
 import { decodeDataImage } from '../shared/playerAccess.js';
+import { versionedPhotoPath } from './recordMedia.js';
 
 const tournamentFields = ['id', 'name', 'season', 'year', 'sponsor', 'ground', 'city', 'registrationFee', 'registrationOpen', 'defaultBasePrice'];
 const playerFields = ['id', 'name', 'mobile', 'role', 'battingStyle', 'bowlingStyle', 'city', 'basePrice', 'stats', 'approvalStatus', 'status', 'registeredAt'];
@@ -8,9 +9,9 @@ const playerFields = ['id', 'name', 'mobile', 'role', 'battingStyle', 'bowlingSt
 // travel through the directory query. The existing tournament/id keys cover these reads.
 export const publicProjection = fields => fields.map(field => `'${field}', data->'${field}'`).join(', ');
 const approved = "(coalesce(data->>'approvalStatus','') IN ('','APPROVED'))";
-export const publicImageProjection = field => `CASE WHEN data->>'${field}' LIKE 'data:image/%' THEN NULL ELSE data->>'${field}' END AS image_url, (data->>'${field}' LIKE 'data:image/%') AS uploaded_image`;
+export const publicImageProjection = field => `CASE WHEN data->>'${field}' LIKE 'data:image/%' THEN NULL ELSE data->>'${field}' END AS image_url, (data->>'${field}' LIKE 'data:image/%') AS uploaded_image${field === 'photoUrl' ? ", data->>'photoRevision' AS photo_revision" : ''}`;
 
-export const publicImageUrl = (row, path) => row.uploaded_image ? path : row.image_url || '';
+export const publicImageUrl = (row, path) => row.uploaded_image ? versionedPhotoPath(path, row.photo_revision) : row.image_url || '';
 
 export function registerPublicDirectoryRoutes(app, { pool }) {
   const base = '/api/public/tournaments/:id/players-directory';
@@ -34,7 +35,7 @@ export function registerPublicDirectoryRoutes(app, { pool }) {
     sendConditionalJson(req, res, {
       success: true, stats, matched, page, pageSize, hasMore: (page + 1) * pageSize < matched,
       tournament: { ...row.data, registrationOpen: row.data.registrationOpen !== false, logoUrl: row.uploaded_image ? `${root}/logo` : row.image_url || '' },
-      players: rows.rows.map(row => ({ ...row.data, approvalStatus: row.data.approvalStatus || 'APPROVED', stats: row.data.stats || { matches: 0, runs: 0, wickets: 0, strikeRate: 0 }, photoUrl: row.uploaded_image ? `${root}/${encodeURIComponent(row.data.id)}/photo` : row.image_url || '' })),
+      players: rows.rows.map(row => ({ ...row.data, approvalStatus: row.data.approvalStatus || 'APPROVED', stats: row.data.stats || { matches: 0, runs: 0, wickets: 0, strikeRate: 0 }, photoUrl: publicImageUrl(row, `${root}/${encodeURIComponent(row.data.id)}/photo`) })),
     });
   });
 

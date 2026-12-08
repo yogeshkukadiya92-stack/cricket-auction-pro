@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { Player } from '../types';
 import { notify } from '../ui/kit';
+import { processUploadedImage } from '../utils/imageUtils';
 
-export type PlayerDetailsChanges = Partial<Pick<Player, 'name' | 'mobile' | 'lotOrder'>>;
+export type PlayerDetailsChanges = Partial<Pick<Player, 'name' | 'mobile' | 'lotOrder' | 'photoUrl'>>;
 
 export function PlayerDetailsEditor({ player, onSave }: {
   player: Player;
@@ -22,17 +23,25 @@ export function PlayerDetailsEditor({ player, onSave }: {
       const name = String(data.get('name')).trim();
       const mobile = String(data.get('mobile')).trim();
       const lotOrder = Number(data.get('lotOrder'));
+      const photo = data.get('photo');
       const changes: PlayerDetailsChanges = {};
       if (name !== original.name) changes.name = name;
       if (mobile !== (original.mobile?.trim() || '')) changes.mobile = mobile;
       if (lotOrder > 0 && lotOrder !== original.lotOrder) changes.lotOrder = lotOrder;
-      if (!Object.keys(changes).length) {
+      const hasPhoto = photo instanceof File && photo.size > 0;
+      if (!hasPhoto && !Object.keys(changes).length) {
         setOriginal(null);
         return;
       }
       setSaving(true);
       setError('');
       try {
+        if (hasPhoto) {
+          changes.photoUrl = await new Promise<string>((resolve, reject) => {
+            processUploadedImage(photo, 1280, resolve,
+              () => reject(new Error('Could not read this photo. Choose a JPG, PNG or WebP image.')));
+          });
+        }
         await onSave(player.id, changes);
         setOriginal(null);
         notify('Player details saved');
@@ -50,6 +59,9 @@ export function PlayerDetailsEditor({ player, onSave }: {
       </label>
       <label className="block text-xs">Player number (lot)
         <input name="lotOrder" className="field w-full" type="number" min="1" step="1" defaultValue={original.lotOrder > 0 ? original.lotOrder : ''} disabled={saving} />
+      </label>
+      <label className="block text-xs">Change player photo
+        <input name="photo" className="field w-full" type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} />
       </label>
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       <button className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import sharp from 'sharp';
 import { registerPlayerCorrectionRoutes } from '../server/playerCorrectionRoutes.js';
+import { projectMedia, restoreMedia } from '../server/recordMedia.js';
 
 test('organizers can edit player details without changing the sale or registration data', async t => {
   const player = {
@@ -47,4 +49,20 @@ test('organizers can edit player details without changing the sale or registrati
     name: 'Ravi', mobile: '9876543218', lotOrder: 15, status: 'SOLD',
     soldPrice: 500, soldToTeamId: 'team-1', paymentStatus: 'VERIFIED', photoUrl: '/photo.png',
   });
+
+  assert.equal((await patch({ photoUrl: 'data:image/png;base64,bm90IGFuIGltYWdl', name: 'Invalid update' })).status, 400);
+  assert.equal(player.name, 'Ravi');
+  const png = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#ff0000' } }).png().toBuffer();
+  const photoUrl = `data:image/png;base64,${png.toString('base64')}`;
+  assert.equal((await patch({ photoUrl }, 'other')).status, 404);
+  const photoResponse = await patch({ photoUrl });
+  assert.equal(photoResponse.status, 200);
+  const { changes } = await photoResponse.json();
+  assert.match(changes.photoUrl, /^\/api\/tournaments\/t1\/players\/p1\/media\/photoUrl\?v=[a-f0-9]{16}$/);
+  assert.equal(player.photoUrl, photoUrl);
+  assert.equal(player.paymentStatus, 'VERIFIED');
+  assert.equal(player.soldPrice, 500);
+  const projected = projectMedia('players', { data: { ...player, tournamentId: 't1', id: 'p1' } });
+  assert.equal(projected.photoUrl, changes.photoUrl);
+  assert.equal(restoreMedia('players', projected, player).photoUrl, photoUrl);
 });

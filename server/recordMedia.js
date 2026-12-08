@@ -2,8 +2,9 @@ import { decodeDataImage } from '../shared/playerAccess.js';
 import { compressUploadedImage } from './imageCompression.js';
 
 const fieldsByKind = { players: ['photoUrl', 'paymentScreenshotUrl'], teams: ['logo'], tournaments: ['logoUrl', 'gpayQrUrl'] };
+export const versionedPhotoPath = (path, revision) => revision ? `${path}?v=${encodeURIComponent(revision)}` : path;
 export const recordMediaPath = (kind, record, field) => kind === 'players'
-  ? `/api/tournaments/${encodeURIComponent(record.tournamentId)}/players/${encodeURIComponent(record.id)}/media/${field}`
+  ? versionedPhotoPath(`/api/tournaments/${encodeURIComponent(record.tournamentId)}/players/${encodeURIComponent(record.id)}/media/${field}`, field === 'photoUrl' && record.photoRevision)
   : kind === 'teams' ? `/api/tournaments/${encodeURIComponent(record.tournamentId)}/teams/${encodeURIComponent(record.id)}/media/${field}`
   : `/api/public/tournaments/${encodeURIComponent(record.id)}/media/${field}`;
 
@@ -37,9 +38,16 @@ export function projectMedia(kind, row) {
 export function restoreMedia(kind, record, previous) {
   const next = { ...record };
   for (const field of fieldsByKind[kind]) {
-    if (next[field] === recordMediaPath(kind, record, field)) {
+    const isPlayerPhoto = kind === 'players' && field === 'photoUrl';
+    const path = isPlayerPhoto ? recordMediaPath(kind, { ...record, photoRevision: undefined }, field) : recordMediaPath(kind, record, field);
+    const value = next[field];
+    if (value === path || (isPlayerPhoto && typeof value === 'string' && value.startsWith(`${path}?v=`))) {
       if (!previous?.[field]) throw Object.assign(new Error('Image is no longer available. Refresh and retry.'), { status: 409 });
       next[field] = previous[field];
+      if (isPlayerPhoto) {
+        if (previous.photoRevision) next.photoRevision = previous.photoRevision;
+        else delete next.photoRevision;
+      }
     }
   }
   if (kind === 'players' && next.customData) {

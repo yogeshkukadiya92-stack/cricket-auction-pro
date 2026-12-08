@@ -1,14 +1,17 @@
-import { projectMedia, compactLiveState } from './recordMedia.js';
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+import { projectMedia, compactLiveState, recordMediaPath } from './recordMedia.js';
 import { correctPlayer } from '../shared/playerCorrection.js';
 import { hasRegisteredMobile } from './registrationIdentity.js';
 import { normalizeMobile } from '../shared/registrationValidation.js';
 import { approveRegistration } from '../shared/playerApproval.js';
-import { compressRecordImages } from './imageCompression.js';
+import { compressRecordImages, compressUploadedImage } from './imageCompression.js';
+import { decodeDataImage } from '../shared/playerAccess.js';
 
 export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate = () => {} }) {
 app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (req, res) => {
   const { id, playerId } = req.params;
-  const { name, mobile, lotOrder } = req.body || {};
+  const { name, mobile, lotOrder, photoUrl } = req.body || {};
   const changes = {};
   if (name !== undefined) {
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
@@ -28,6 +31,18 @@ app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (
       return res.status(400).json({ error: 'Enter a positive whole number for the player number.' });
     }
     changes.lotOrder = lotOrder;
+  }
+  if (photoUrl !== undefined) {
+    try {
+      const image = typeof photoUrl === 'string' && photoUrl.length <= 2_000_000 && decodeDataImage(photoUrl);
+      if (!image) throw new Error('Invalid image');
+      const { format } = await sharp(image.buffer, { limitInputPixels: 40_000_000 }).metadata();
+      if (image.mime !== `image/${format}`) throw new Error('Invalid image format');
+      changes.photoUrl = await compressUploadedImage(photoUrl);
+      changes.photoRevision = createHash('sha256').update(changes.photoUrl).digest('hex').slice(0, 16);
+    } catch {
+      return res.status(400).json({ error: 'Choose a valid JPG, PNG or WebP photo.' });
+    }
   }
   if (!Object.keys(changes).length) return res.status(400).json({ error: 'No player details to update.' });
 
@@ -51,6 +66,10 @@ app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (
     }
     await client.query('UPDATE players SET data=data || $3::jsonb WHERE tournament_id=$1 AND id=$2', [id, playerId, JSON.stringify(changes)]);
     await client.query('COMMIT');
+    if (changes.photoUrl) {
+      changes.photoUrl = recordMediaPath('players', { tournamentId: id, id: playerId, photoRevision: changes.photoRevision }, 'photoUrl');
+      publishAuctionUpdate(id);
+    }
     res.set('Cache-Control', 'no-store').json({ changes });
   } catch (error) {
     await client.query('ROLLBACK');

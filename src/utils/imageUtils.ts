@@ -7,10 +7,11 @@ const imageBytes = (url: string) => Math.floor((url.length - url.indexOf(',') - 
 export const processUploadedImage = (
   file: File,
   maxDimension = 1280,
-  callback: (dataUrl: string) => void
+  callback: (dataUrl: string) => void,
+  onError = () => notify('Could not read this image. Use JPG, PNG or WebP.', 'warn')
 ) => {
   const reader = new FileReader();
-  const fail = () => notify('Could not read this image. Use JPG, PNG or WebP.', 'warn');
+  const fail = onError;
   reader.onerror = fail;
   reader.onload = () => {
     const img = new Image();
