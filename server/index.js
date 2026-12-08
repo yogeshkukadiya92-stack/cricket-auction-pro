@@ -474,7 +474,7 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
   const payment = registrationPayment(tournament);
   if (!payment.enabled) { safePlayer.paymentScreenshotUrl = ''; safePlayer.paymentUtr = ''; }
   const compressedPlayer = await compressRecordImages(safePlayer, ['photoUrl', 'paymentScreenshotUrl']);
-  const registered = { ...compressedPlayer, mobile, basePrice: tournament.defaultBasePrice || 20000, usesTournamentBasePrice: true, paymentAmount: payment.amount, id: randomUUID(), tournamentId: req.params.id, approvalStatus: 'APPROVED', status: 'AVAILABLE', paymentStatus: payment.enabled ? 'PENDING' : 'EXEMPT', registeredAt: new Date().toISOString() };
+  const registered = { ...compressedPlayer, registrationSource: 'FORM', mobile, basePrice: tournament.defaultBasePrice || 20000, usesTournamentBasePrice: true, paymentAmount: payment.amount, id: randomUUID(), tournamentId: req.params.id, approvalStatus: 'APPROVED', status: 'AVAILABLE', paymentStatus: payment.enabled ? 'PENDING' : 'EXEMPT', registeredAt: new Date().toISOString() };
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

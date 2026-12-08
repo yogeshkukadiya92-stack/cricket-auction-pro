@@ -118,6 +118,7 @@ export function parseCsvToPlayers(csvText: string, currentTotal: number): Player
 
       parsed.push({
         id: `ply-csv-${Date.now()}-${index}`,
+        registrationSource: 'IMPORT',
         name,
         photoUrl,
         mobile,

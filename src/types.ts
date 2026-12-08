@@ -63,6 +63,7 @@ export interface Player {
   saleBonus?: number;
   lotOrder: number;
   approvalStatus?: ApprovalStatus;
+  registrationSource?: 'FORM' | 'MANUAL' | 'IMPORT';
   registeredAt?: string;
   customData?: Record<string, any>;
   paymentScreenshotUrl?: string;

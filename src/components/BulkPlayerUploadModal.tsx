@@ -146,6 +146,7 @@ export const BulkPlayerUploadModal: React.FC<BulkPlayerUploadModalProps> = ({
             status: 'AVAILABLE',
             approvalStatus: 'APPROVED',
             lotOrder: i,
+            registrationSource: 'IMPORT',
             registeredAt: new Date().toISOString(),
           };
 

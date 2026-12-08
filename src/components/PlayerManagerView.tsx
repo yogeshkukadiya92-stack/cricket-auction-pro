@@ -1,3 +1,4 @@
+import { answerOptions, answerText, dateKey, formatSubmission, formStatus, normalizeAnswer, registrationFields, submissionTime } from './playerRegistrationFilters';
 import { ask, copyText, Empty, Menu, notify, PageHead, publicLink } from '../ui/kit';
 import { PlayerDetailsEditor, type PlayerDetailsChanges } from './PlayerDetailsEditor';
 import { BattingScoreEditor } from './BattingScoreEditor';
@@ -63,7 +64,9 @@ interface PlayerManagerViewProps {
 const roleNames: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
 // Village comes from a sign-up field labelled like "Gam"/"Village"/"ગામ", else the player's city.
-const villageFieldPattern = /^(gam|gaam|village|ગામ)/i;
+const villageFieldPattern = /(?:\b(?:gam|gaam|village)\b|ગામ)/i;
+const emptyFilters = { from: '', to: '', village: '', form: '', sort: 'lot-asc', answers: {} as Record<string, string> };
+const filterLabel = 'block space-y-1 text-sm text-slate-300';
 
 export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
   teams, onSaveScore, onSaveDetails,
@@ -80,8 +83,6 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
   onNavigateToFormBuilder,
   onVerifyPayment,
 }) => {
-  const villageFieldId = customFields.find(field => villageFieldPattern.test(field.label.trim()))?.id;
-  const villageOf = (player: Player) => String((villageFieldId && player.customData?.[villageFieldId]) || player.city || '').trim();
   const [deletingPlayer, setDeletingPlayer] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const removePlayer = async (id: string) => {
@@ -90,6 +91,9 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
     catch (err) { setDeleteError((err as Error).message); }
     finally { setDeletingPlayer(''); }
   };
+  const [filters, setFilters] = useState(emptyFilters);
+  const updateFilter = (key: Exclude<keyof typeof emptyFilters, 'answers'>, value: string) =>
+    setFilters(current => ({ ...current, [key]: value }));
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -174,6 +178,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       id: `ply-${Date.now()}`,
       name: name.trim(),
       mobile: mobile.trim(),
+      registrationSource: 'MANUAL',
       registeredAt: new Date().toISOString(),
       ...profileDetails,
       photoUrl,
@@ -201,18 +206,54 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
     setProfileDetails({});
   };
 
-  const filteredPlayers = useMemo(() => players.filter((p) => {
-    const query = searchTerm.trim().toLowerCase();
-    const mobileQuery = query.replace(/\D/g, '');
-    const matchesSearch = p.name.toLowerCase().includes(query)
-      || (!!mobileQuery && (p.mobile || '').replace(/\D/g, '').includes(mobileQuery));
-    const matchesRole = roleFilter === 'ALL' || p.role === roleFilter;
-    const matchesStatus = statusFilter === 'ALL' || p.status === statusFilter;
-    return matchesSearch && matchesRole && matchesStatus;
-  }).sort((a, b) => (a.lotOrder || 0) - (b.lotOrder || 0)), [players, searchTerm, roleFilter, statusFilter]);
+  const fields = useMemo(() => registrationFields(customFields, players), [customFields, players]);
+  const rows = useMemo(() => {
+    const villageKeys = customFields.filter(field => villageFieldPattern.test(field.label)).map(field => field.id);
+    return players.map(player => ({
+      player,
+      time: submissionTime(player),
+      form: formStatus(player),
+      village: villageKeys.map(key => answerText(player.customData?.[key])).find(Boolean) || answerText(player.city),
+    }));
+  }, [players, customFields]);
+  const villages = useMemo(() => answerOptions(rows.map(row => row.village)), [rows]);
+  const invalidRange = !!(filters.from && filters.to && filters.from > filters.to);
+  const query = normalizeAnswer(searchTerm);
+  const mobileQuery = /^[+\d\s()-]+$/.test(query) ? query.replace(/\D/g, '') : '';
+  const activeAnswers = fields.filter(field => filters.answers[field.id]);
+  const filteredRows = rows
+    .filter(({ player, time, form, village }) => {
+      if (invalidRange || (roleFilter !== 'ALL' && player.role !== roleFilter) || (statusFilter !== 'ALL' && player.status !== statusFilter)) return false;
+      if (filters.form && filters.form !== form) return false;
+      if (filters.village && filters.village !== (village ? `value:${normalizeAnswer(village)}` : 'missing')) return false;
+      if (filters.from || filters.to) {
+        const day = dateKey(time);
+        if (!day || (filters.from && day < filters.from) || (filters.to && day > filters.to)) return false;
+      }
+      if (query && ![player.name, player.email || '', village, ...fields.map(field => field.read(player))]
+        .some(value => normalizeAnswer(value).includes(query))
+        && !(mobileQuery && (player.mobile || '').replace(/\D/g, '').includes(mobileQuery))) return false;
+      return activeAnswers.every(field => {
+        const value = normalizeAnswer(field.read(player));
+        const filter = filters.answers[field.id];
+        return field.options
+          ? filter === (value ? `value:${value}` : 'missing')
+          : value.includes(normalizeAnswer(filter));
+      });
+    })
+    .sort((a, b) => {
+      const lotOrder = (a.player.lotOrder || 0) - (b.player.lotOrder || 0);
+      if (filters.sort === 'lot-desc') return -lotOrder;
+      if (filters.sort === 'lot-asc') return lotOrder;
+      if (!Number.isFinite(a.time)) return Number.isFinite(b.time) ? 1 : lotOrder;
+      if (!Number.isFinite(b.time)) return -1;
+      return (filters.sort === 'date-asc' ? a.time - b.time : b.time - a.time) || lotOrder;
+    });
+  const submittedCount = filteredRows.filter(row => row.form === 'submitted').length;
   const [visibleCount, setVisibleCount] = useState(48);
   const [detailPlayerId, setDetailPlayerId] = useState<string | null>(null);
-  useEffect(() => setVisibleCount(48), [searchTerm, roleFilter, statusFilter, tournamentId]);
+  useEffect(() => setVisibleCount(48), [searchTerm, roleFilter, statusFilter, filters, tournamentId]);
+  useEffect(() => setFilters(emptyFilters), [tournamentId]);
 
   const formatPrice = (val: number) => {
     return formatAuctionPrice(val, currency);
@@ -245,7 +286,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       <div className="space-y-2.5">
         <label className="relative block max-w-md"><span className="sr-only">Search players</span>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input type="search" placeholder="Search by name or mobile number" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
+          <input type="search" placeholder="Search name, mobile, village or answers" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
         </label>
         <div className="flex gap-1.5 overflow-x-auto cap-scroll-hide pb-1">
           {([['ALL', 'All', players.length], ['AVAILABLE', 'Waiting', players.filter(p => p.status === 'AVAILABLE').length], ['SOLD', 'Sold', players.filter(p => p.status === 'SOLD').length], ['UNSOLD', 'Unsold', players.filter(p => p.status === 'UNSOLD').length]] as const).map(([value, label, count]) => <button key={value} onClick={() => setStatusFilter(value)} aria-pressed={statusFilter === value} className={`btn min-h-9 px-3 shrink-0 ${statusFilter === value ? 'bg-white text-black' : 'btn-ghost'}`}>{label} <span className="opacity-60">{count}</span></button>)}
@@ -254,7 +295,58 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
         </div>
       </div>
 
-      {filteredPlayers.length === 0 ? (
+      <div className="tile p-3 sm:p-4 space-y-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <label className={filterLabel}>Form status
+            <select className="field" value={filters.form} onChange={event => updateFilter('form', event.target.value)}>
+              <option value="">All players</option><option value="submitted">Submitted</option>
+              <option value="no-form">No online form recorded</option><option value="unknown">Source unknown</option>
+            </select>
+          </label>
+          <label className={filterLabel}>Submitted from (IST)
+            <input className="field min-w-0" type="date" value={filters.from} onChange={event => updateFilter('from', event.target.value)} aria-invalid={invalidRange} />
+          </label>
+          <label className={filterLabel}>Submitted through (IST)
+            <input className="field min-w-0" type="date" value={filters.to} onChange={event => updateFilter('to', event.target.value)} aria-invalid={invalidRange} />
+          </label>
+          <label className={filterLabel}>Village
+            <select className="field" value={filters.village} onChange={event => updateFilter('village', event.target.value)}>
+              <option value="">All villages</option><option value="missing">Village missing</option>
+              {villages.map(village => <option key={village} value={`value:${normalizeAnswer(village)}`}>{village}</option>)}
+            </select>
+          </label>
+          <label className={filterLabel}>Sort by
+            <select className="field" value={filters.sort} onChange={event => updateFilter('sort', event.target.value)}>
+              <option value="lot-asc">Lot number ↑</option><option value="lot-desc">Lot number ↓</option>
+              <option value="date-desc">Submission · Newest first</option><option value="date-asc">Submission · Oldest first</option>
+            </select>
+          </label>
+        </div>
+        {invalidRange && <p role="alert" className="text-sm text-amber-300">Choose an end date on or after the start date.</p>}
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold text-slate-200">Form field filters{activeAnswers.length > 0 && ` (${activeAnswers.length} active)`}</summary>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-3">
+            {fields.map(field => {
+              const value = filters.answers[field.id] || '';
+              const update = (value: string) => setFilters(current => ({ ...current, answers: { ...current.answers, [field.id]: value } }));
+              return <label key={field.id} className={filterLabel}>{field.label}
+                {field.options ? <select className="field" value={value} onChange={event => update(event.target.value)}>
+                  <option value="">Any answer</option><option value="missing">Missing answer</option>
+                  {field.options.map(option => <option key={option} value={`value:${normalizeAnswer(option)}`}>{option}</option>)}
+                </select> : <input className="field" type="search" value={value} onChange={event => update(event.target.value)} placeholder="Contains…" />}
+              </label>;
+            })}
+          </div>
+        </details>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-sm text-slate-300">{filteredRows.length} of {players.length} players · {submittedCount} {submittedCount === 1 ? 'form' : 'forms'} submitted</p>
+          <button type="button" className="btn btn-ghost min-h-9" onClick={() => {
+            setFilters(emptyFilters); setSearchTerm(''); setRoleFilter('ALL'); setStatusFilter('ALL');
+          }}>Clear filters</button>
+        </div>
+      </div>
+
+      {filteredRows.length === 0 ? (
         <Empty icon={Users} title={players.length ? 'No match' : 'No players yet'} actions={!players.length && <>
           <button onClick={() => { setBasePrice(defaultBasePrice); setIsAddModalOpen(true); }} className="btn btn-primary"><Plus className="w-4 h-4" />Add player</button>
           {onOpenBulkUpload && <button onClick={onOpenBulkUpload} className="btn btn-ghost"><FileUp className="w-4 h-4" />Import Excel</button>}
@@ -262,7 +354,8 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
         </>} />
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3">
-          {filteredPlayers.slice(0, visibleCount).map((player) => {
+          {filteredRows.slice(0, visibleCount).map(({ player, time, form, village }) => {
+            const submittedAt = formatSubmission(time);
             const soldTeam = teams.find((team) => team.id === player.soldToTeamId);
             return <article key={player.id} className="tile flex flex-col">
               <div className="relative aspect-[4/3] overflow-hidden bg-obsidian-950">
@@ -275,9 +368,14 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
                   <Phone aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                   <span className="select-text break-all">{player.mobile?.trim() || 'No mobile number'}</span>
-                  {villageOf(player) && <><span aria-hidden="true" className="text-slate-500">·</span><MapPin aria-hidden="true" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{villageOf(player)}</span></>}
+                  {village && <><span aria-hidden="true" className="text-slate-500">·</span><MapPin aria-hidden="true" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{village}</span></>}
                 </p>
                 <p className="mt-1 text-xs font-semibold text-slate-400 truncate">{roleNames[player.role] || player.role}{player.status === 'SOLD' && soldTeam ? ` · ${soldTeam.shortCode || soldTeam.name}` : ''}</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {submittedAt ? <time dateTime={player.registeredAt}>Submitted {submittedAt} IST</time>
+                    : form === 'submitted' ? 'Submitted · Date unavailable'
+                      : form === 'no-form' ? 'No online form recorded' : 'Form source unknown'}
+                </p>
                 <div className="mt-2 flex items-center justify-between gap-1">
                   <span className="score text-xl text-white truncate">{formatPrice(player.status === 'SOLD' ? player.soldPrice || 0 : player.basePrice)}</span>
                   <span className="flex shrink-0">
@@ -300,7 +398,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
           })}
         </div>
       )}
-      {filteredPlayers.length > visibleCount && <button onClick={() => setVisibleCount(n => n + 48)} className="btn btn-ghost w-full">Show more ({filteredPlayers.length - visibleCount})</button>}
+      {filteredRows.length > visibleCount && <button onClick={() => setVisibleCount(n => n + 48)} className="btn btn-ghost w-full">Show more ({filteredRows.length - visibleCount})</button>}
 
       <div className="grid gap-3 lg:grid-cols-2 items-start">
         <PlayerCorrections tournamentId={tournamentId} players={players} teams={teams} onCorrect={onCorrect} />
