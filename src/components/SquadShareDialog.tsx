@@ -1,5 +1,6 @@
 import React from 'react';
-import { Download, Share2 } from 'lucide-react';
+import { Copy, Download, MessageCircle, Share2 } from 'lucide-react';
+import { normalizeMobile } from '../../shared/registrationValidation.js';
 import { AuctionRules, Player, Team } from '../types';
 import { ModalClose } from '../ui/kit';
 import { formatAuctionPrice } from '../utils/currency';
@@ -30,6 +31,14 @@ function normalizeShareLink(value: string): string | null {
   }
 }
 
+function whatsappRecipient(mobile: string): string {
+  const compact = mobile.replace(/[\s().-]/g, '');
+  if (/^(?:\+|00)[1-9]\d{7,14}$/.test(compact)) return compact.replace(/^(?:\+|00)/, '');
+  if (!/^\d+$/.test(compact)) return '';
+  const local = normalizeMobile(compact);
+  return /^[6-9]\d{9}$/.test(local) ? `91${local}` : '';
+}
+
 export function SquadShareDialog(props: SquadShareDialogProps) {
   const { onClose } = props;
   // Keep the message and banner tied to the same auction snapshot while composing.
@@ -41,6 +50,7 @@ export function SquadShareDialog(props: SquadShareDialogProps) {
   const [banner, setBanner] = React.useState<{ file: File; url: string }>();
   const [renderFailed, setRenderFailed] = React.useState(false);
   const [shareFailed, setShareFailed] = React.useState(false);
+  const [copyStatus, setCopyStatus] = React.useState('');
 
   React.useEffect(() => {
     dialog.current?.showModal();
@@ -77,11 +87,26 @@ export function SquadShareDialog(props: SquadShareDialogProps) {
   ].filter(Boolean).join('\n\n');
 
   const validLinks = squadUrl !== null && groupUrl !== null;
+  const ownerMobile = team.ownerMobile?.trim() || '';
+  const recipient = whatsappRecipient(ownerMobile);
+  const whatsAppUrl = `https://wa.me/${recipient}?text=${encodeURIComponent(message)}`;
   const shareData = banner && { files: [banner.file], text: message };
   const canShare = Boolean(shareData && navigator.share && navigator.canShare?.(shareData));
+  const canCopyBanner = Boolean(navigator.clipboard?.write && typeof ClipboardItem !== 'undefined');
+
+  const copyBanner = async () => {
+    if (!banner) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': banner.file })]);
+      setCopyStatus('Banner copied. Paste it into the WhatsApp chat.');
+    } catch {
+      setCopyStatus('Could not copy the banner. Download it and attach it in WhatsApp.');
+    }
+  };
 
   const share = async () => {
     if (!shareData || !validLinks) return;
+    setShareFailed(false);
     try {
       await navigator.share(shareData);
     } catch (error) {
@@ -120,25 +145,41 @@ export function SquadShareDialog(props: SquadShareDialogProps) {
             Message preview
             <textarea readOnly value={message} rows={9} className="mt-1 w-full rounded-lg border border-white/20 bg-black/25 px-3 py-2 font-normal" />
           </label>
-          {banner && (
-            <div className="flex flex-wrap gap-2">
+          {recipient && <p className="text-sm text-slate-300">To {team.ownerName || 'team owner'} · +{recipient}</p>}
+          {ownerMobile && !recipient && <p className="text-sm text-slate-300">Check the owner’s mobile number in Teams, or choose a contact in WhatsApp.</p>}
+          <div className="flex flex-wrap gap-2">
+            {validLinks ? (
+              <a href={whatsAppUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
+                <MessageCircle className="h-4 w-4" /> Send on WhatsApp
+              </a>
+            ) : (
+              <button type="button" disabled className="btn btn-primary">
+                <MessageCircle className="h-4 w-4" /> Send on WhatsApp
+              </button>
+            )}
+            {banner && canCopyBanner && (
+              <button type="button" onClick={copyBanner} className="btn btn-ghost">
+                <Copy className="h-4 w-4" /> Copy banner
+              </button>
+            )}
+            {banner && (
               <a href={banner.url} download={banner.file.name} className="btn btn-ghost">
                 <Download className="h-4 w-4" /> Download banner
               </a>
-              {canShare && !shareFailed ? (
-                <button type="button" onClick={share} disabled={!validLinks} className="btn btn-primary">
-                  <Share2 className="h-4 w-4" /> Share banner and message
-                </button>
-              ) : validLinks && (
-                <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-                  <Share2 className="h-4 w-4" /> Open WhatsApp message
-                </a>
-              )}
-            </div>
+            )}
+            {canShare && (
+              <button type="button" onClick={share} disabled={!validLinks} className="btn btn-ghost">
+                <Share2 className="h-4 w-4" /> Share banner and message
+              </button>
+            )}
+          </div>
+          {banner && (
+            <p className="text-sm text-slate-300">
+              {canCopyBanner ? 'Copy the banner and paste it into WhatsApp before sending.' : 'Download the banner and attach it in WhatsApp before sending.'}
+            </p>
           )}
-          {banner && (!canShare || shareFailed) && (
-            <p className="text-sm text-slate-300">Download the banner, then attach it to the prefilled WhatsApp message before sending.</p>
-          )}
+          {copyStatus && <p role="status" className="text-sm text-slate-300">{copyStatus}</p>}
+          {shareFailed && <p role="alert" className="text-sm text-red-400">Sharing failed. Open WhatsApp and attach the banner there.</p>}
         </div>
       </div>
     </dialog>
