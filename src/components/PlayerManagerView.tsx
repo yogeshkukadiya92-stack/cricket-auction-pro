@@ -286,7 +286,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       <div className="space-y-2.5">
         <label className="relative block max-w-md"><span className="sr-only">Search players</span>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input type="search" placeholder="Search name, mobile, village or answers" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
+          <input type="search" placeholder="Name, mobile, village or answers" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
         </label>
         <div className="flex gap-1.5 overflow-x-auto cap-scroll-hide pb-1">
           {([['ALL', 'All', players.length], ['AVAILABLE', 'Waiting', players.filter(p => p.status === 'AVAILABLE').length], ['SOLD', 'Sold', players.filter(p => p.status === 'SOLD').length], ['UNSOLD', 'Unsold', players.filter(p => p.status === 'UNSOLD').length]] as const).map(([value, label, count]) => <button key={value} onClick={() => setStatusFilter(value)} aria-pressed={statusFilter === value} className={`btn min-h-9 px-3 shrink-0 ${statusFilter === value ? 'bg-white text-black' : 'btn-ghost'}`}>{label} <span className="opacity-60">{count}</span></button>)}
@@ -296,7 +296,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       </div>
 
       <div className="tile p-3 sm:p-4 space-y-3">
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 items-end gap-3">
           <label className={filterLabel}>Form status
             <select className="field" value={filters.form} onChange={event => updateFilter('form', event.target.value)}>
               <option value="">All players</option><option value="submitted">Submitted</option>
@@ -304,10 +304,10 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
             </select>
           </label>
           <label className={filterLabel}>Submitted from (IST)
-            <input className="field min-w-0" type="date" value={filters.from} onChange={event => updateFilter('from', event.target.value)} aria-invalid={invalidRange} />
+            <input className="field min-w-0 max-[399px]:px-1.5" type="date" value={filters.from} onChange={event => updateFilter('from', event.target.value)} aria-invalid={invalidRange} />
           </label>
           <label className={filterLabel}>Submitted through (IST)
-            <input className="field min-w-0" type="date" value={filters.to} onChange={event => updateFilter('to', event.target.value)} aria-invalid={invalidRange} />
+            <input className="field min-w-0 max-[399px]:px-1.5" type="date" value={filters.to} onChange={event => updateFilter('to', event.target.value)} aria-invalid={invalidRange} />
           </label>
           <label className={filterLabel}>Village
             <select className="field" value={filters.village} onChange={event => updateFilter('village', event.target.value)}>

@@ -120,7 +120,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   useEffect(() => {
     const onKey = async (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (event.repeat || event.isComposing || target.isContentEditable || event.metaKey || event.ctrlKey || event.altKey || queueOpen || roundOpen || balanceMode || document.querySelector('[aria-modal="true"], [role="alertdialog"]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (event.repeat || event.isComposing || target.isContentEditable || event.metaKey || event.ctrlKey || event.altKey || queueOpen || roundOpen || balanceMode || document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       const key = event.key.toLowerCase();
       if (/^[1-9]$/.test(key)) { const team = allTeams[Number(key) - 1]; if (team) bid(team); }
       else if (key === 'z' && currentBid > 0 && !locked) onUndoBid();

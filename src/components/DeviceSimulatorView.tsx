@@ -24,10 +24,9 @@ import {
   Wifi,
   Battery,
 } from 'lucide-react';
-import { Tournament } from '../types';
 
 interface DeviceSimulatorViewProps {
-  tournament?: Tournament;
+  tournamentId?: string;
   onClose?: () => void;
 }
 
@@ -84,11 +83,12 @@ const DEVICE_PRESETS: Record<DeviceType, DevicePreset> = {
 };
 
 export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
-  tournament,
+  tournamentId,
   onClose,
 }) => {
-  const tournamentId = tournament?.id || 'tourney-live-2026';
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [previewWidth, setPreviewWidth] = useState(0);
   const [device, setDevice] = useState<DeviceType>('iphone17pro');
   const [orientation, setOrientation] = useState<DeviceOrientation>('portrait');
   const [scale, setScale] = useState<number>(0.9);
@@ -110,28 +110,28 @@ export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
       label: 'Public Registrations',
       icon: Eye,
       color: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30',
-      path: `/?mode=registrations&tournamentId=${encodeURIComponent(tournamentId)}`,
+      path: `/?mode=registrations&tournamentId=${encodeURIComponent(tournamentId || '')}`,
     },
     {
       id: 'register',
       label: 'Player Registration Form',
       icon: Trophy,
       color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
-      path: `/?mode=register&tournamentId=${encodeURIComponent(tournamentId)}`,
+      path: `/?mode=register&tournamentId=${encodeURIComponent(tournamentId || '')}`,
     },
     {
       id: 'summary',
       label: 'Live Auction Spectator',
       icon: Radio,
       color: 'text-rose-400 bg-rose-500/10 border-rose-500/30',
-      path: `/?mode=summary&tournamentId=${encodeURIComponent(tournamentId)}`,
+      path: `/?mode=summary&tournamentId=${encodeURIComponent(tournamentId || '')}`,
     },
     {
       id: 'paddle',
       label: 'Team Paddle View',
       icon: Hand,
       color: 'text-purple-400 bg-purple-500/10 border-purple-500/30',
-      path: `/?mode=paddle&tournamentId=${encodeURIComponent(tournamentId)}`,
+      path: `/?mode=paddle&tournamentId=${encodeURIComponent(tournamentId || '')}`,
     },
     {
       id: 'organizer',
@@ -140,7 +140,7 @@ export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
       color: 'text-gold-400 bg-gold-500/10 border-gold-500/30',
       path: '/?portal=organizer',
     },
-  ];
+  ].filter(preset => tournamentId || ['player', 'organizer'].includes(preset.id));
 
   const [activePreset, setActivePreset] = useState(presets[0].id);
   const [currentUrl, setCurrentUrl] = useState(presets[0].path);
@@ -163,12 +163,18 @@ export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
   const width = isLandscape ? currentPresetConfig.height : currentPresetConfig.width;
   const height = isLandscape ? currentPresetConfig.width : currentPresetConfig.height;
 
+  const fittedScale = previewWidth ? Math.min(scale, previewWidth / width) : scale;
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return;
+    const observer = new ResizeObserver(([entry]) => setPreviewWidth(entry.contentRect.width));
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, []);
+
   const navigateTo = (path: string, presetId?: string) => {
     setCurrentUrl(path);
     if (presetId) setActivePreset(presetId);
-    if (iframeRef.current) {
-      iframeRef.current.src = path;
-    }
   };
 
   const handleRefresh = () => {
@@ -215,7 +221,7 @@ export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
             </div>
 
             {/* Screen Selector Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-1">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-1">
               {presets.map((preset) => {
                 const Icon = preset.icon;
                 const isActive = activePreset === preset.id;
@@ -305,6 +311,7 @@ export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Close simulator"
                 className="p-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-white transition"
               >
                 <X className="w-4 h-4" />
@@ -315,18 +322,11 @@ export const DeviceSimulatorView: React.FC<DeviceSimulatorViewProps> = ({
       </header>
 
       {/* Simulator Stage Arena */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto">
-        <div
-          style={{
-            transform: `scale(${scale})`,
-            transformOrigin: 'top center',
-            transition: 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-          }}
-          className="relative transition-all duration-500 ease-out"
-        >
+      <div ref={previewRef} className="relative z-10 flex-1 flex flex-col items-center justify-center p-4 sm:p-8">
+        <div className="relative" style={{ width: width * fittedScale, height: height * fittedScale }}>
           {/* Realistic Hardware Frame Shell */}
           <div
-            style={{ width: `${width}px`, height: `${height}px` }}
+            style={{ width, height, transform: `scale(${fittedScale})`, transformOrigin: 'top left' }}
             className={`relative ${currentPresetConfig.radius} bg-[#1a1b20] p-[12px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.15),0_0_50px_rgba(217,119,6,0.15)] ring-1 ring-white/10 flex flex-col`}
           >
             {/* Specular Titanium Edge Shimmer */}

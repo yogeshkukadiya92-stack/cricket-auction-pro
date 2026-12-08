@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { dbService } from '../services/dbService';
 import {
   Database,
@@ -20,7 +20,6 @@ interface DatabaseBackupModalProps {
   tournamentsCount: number;
   teamsCount: number;
   playersCount: number;
-  onReloadData?: () => void;
 }
 
 export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
@@ -29,12 +28,20 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
   tournamentsCount,
   teamsCount,
   playersCount,
-  onReloadData,
 }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  const busy = importing || exporting;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [isOpen]);
   if (!isOpen) return null;
 
   const handleExport = async () => {
@@ -49,38 +56,32 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    e.target.value = '';
+    if (!file || busy) return;
 
     setImporting(true);
     setMessage(null);
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const json = JSON.parse(event.target?.result as string);
-        const ok = await dbService.importBackup(json);
+    try {
+      const json = JSON.parse(await file.text());
+      if (!await dbService.importBackup(json)) {
+        setMessage({ text: 'Could not restore the backup. Check the file and try again.', type: 'error' });
         setImporting(false);
-        if (ok) {
-          setMessage({ text: '🎉 Database restored successfully! Reloading...', type: 'success' });
-          setTimeout(() => {
-            if (onReloadData) onReloadData();
-            window.location.reload();
-          }, 1200);
-        } else {
-          setMessage({ text: 'Failed to restore: Invalid backup file format', type: 'error' });
-        }
-      } catch (err: any) {
-        setImporting(false);
-        setMessage({ text: `Invalid JSON file: ${err.message}`, type: 'error' });
+        return;
       }
-    };
-    reader.readAsText(file);
+      window.location.reload();
+    } catch {
+      setImporting(false);
+      setMessage({ text: 'Could not read this JSON backup file.', type: 'error' });
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/85 backdrop-blur-md p-4 overflow-y-auto">
-      <div className="relative max-w-lg w-full rounded-3xl p-6 sm:p-8 bg-obsidian-900 border border-white/10 shadow-2xl space-y-6">
+    <dialog ref={dialogRef} aria-labelledby="backup-title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+      className="m-auto w-full max-w-lg bg-transparent p-4 text-white backdrop:bg-obsidian-950/85 backdrop:backdrop-blur-md">
+      <div className="relative rounded-3xl p-4 sm:p-8 bg-obsidian-900 border border-white/10 shadow-2xl space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-3">
@@ -90,13 +91,13 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
               </div>
             </div>
             <div>
-              <h3 className="text-4xl font-extrabold leading-tight text-white font-display">
+              <h2 id="backup-title" className="text-4xl font-extrabold leading-tight text-white font-display">
                 Backup
-              </h3>
+              </h2>
             </div>
           </div>
           <button
-            onClick={onClose}
+            type="button" aria-label="Close backup" disabled={busy} onClick={onClose}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -105,7 +106,7 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
 
         {/* Status Card */}
         <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
             <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
               <Server className="w-4 h-4 text-emerald-400" />
               Engine Status:
@@ -117,15 +118,15 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
           </div>
 
           <div className="text-xs text-slate-300 font-mono bg-obsidian-950 p-2.5 rounded-xl border border-white/5 space-y-1">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
               <span className="text-slate-400">Database Engine:</span>
               <span className="text-white font-bold">PostgreSQL</span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
               <span className="text-slate-400">Storage:</span>
               <span className="text-gold-400">Server PostgreSQL database</span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
               <span className="text-slate-400">Data Records:</span>
               <span className="text-emerald-400">
                 {tournamentsCount} Tournaments • {teamsCount} Teams • {playersCount} Players
@@ -136,6 +137,7 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
 
         {message && (
           <div
+            role={message.type === 'error' ? 'alert' : 'status'}
             className={`p-3 rounded-xl text-xs font-semibold ${
               message.type === 'success'
                 ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
@@ -151,29 +153,21 @@ export const DatabaseBackupModal: React.FC<DatabaseBackupModalProps> = ({
           {/* Download Backup */}
           <button
             onClick={handleExport}
-            disabled={exporting}
+            disabled={busy}
             className="w-full py-3 px-4 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black shadow-glow-emerald flex items-center justify-center gap-2 transition-all active:scale-95"
           >
             <Download className="w-4 h-4" />
             <span>{exporting ? 'Generating Backup...' : 'Download Full Database Backup (JSON)'}</span>
           </button>
 
-          {/* Upload Backup */}
-          <label className="w-full py-3 px-4 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 text-white border border-white/10 flex items-center justify-center gap-2 cursor-pointer transition-all">
+          <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}
+            className="btn btn-ghost w-full whitespace-normal">
             <Upload className="w-4 h-4 text-gold-400" />
-            <span>{importing ? 'Restoring Database...' : 'Restore / Upload Backup File'}</span>
-            <input
-              type="file"
-              accept=".json"
-              className="hidden"
-              onChange={handleFileUpload}
-            />
-          </label>
-
-          {/* Erase All Demo Data */}
-
+            {importing ? 'Restoring backup…' : 'Upload backup file'}
+          </button>
+          <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={handleFileUpload} />
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

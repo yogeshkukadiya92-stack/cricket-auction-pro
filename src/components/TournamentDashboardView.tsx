@@ -99,9 +99,9 @@ export const TournamentDashboardView: React.FC<TournamentDashboardViewProps> = (
         <Tile label="Total spent" value={price(spent)} sub={`Base ${price(tournament.defaultBasePrice || 0)}`} />
       </section>
 
-      <div className="grid lg:grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* Teams */}
-        <section className="lg:col-span-3 space-y-3" aria-labelledby="hub-teams">
+        <section className="min-w-0 lg:col-span-3 space-y-3" aria-labelledby="hub-teams">
           <div className="flex items-center justify-between">
             <h2 id="hub-teams" className="font-display text-2xl font-extrabold text-white">Team purses</h2>
             <button onClick={() => onSelectViewMode('TEAMS')} className="inline-flex items-center gap-1 min-h-10 text-sm font-bold text-gold-400 hover:text-gold-300">Manage<ArrowRight className="w-4 h-4" /></button>
@@ -129,7 +129,7 @@ export const TournamentDashboardView: React.FC<TournamentDashboardViewProps> = (
             </div>}
         </section>
 
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 lg:col-span-2 space-y-6">
           {/* Share links */}
           <section className="space-y-3" aria-labelledby="hub-share">
             <h2 id="hub-share" className="font-display text-2xl font-extrabold text-white">Share</h2>

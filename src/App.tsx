@@ -70,9 +70,11 @@ const cacheUser = (user: User | null) => {
 /** Player area opens via ?mode=player, or automatically for someone who last used it on this device. */
 const startsInPlayerMode = () => {
   if (typeof window === 'undefined') return false;
-  const mode = new URLSearchParams(window.location.search).get('mode');
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get('mode');
   if (mode === 'player' || mode === 'user' || mode === 'portal') return true;
-  if (['user', 'player'].includes(new URLSearchParams(window.location.search).get('portal') || '')) return true;
+  if (params.get('portal') === 'organizer') return false;
+  if (['user', 'player'].includes(params.get('portal') || '')) return true;
   try { return !mode && localStorage.getItem(PLAYER_ROLE_KEY) === 'player'; } catch { return false; }
 };
 
@@ -321,11 +323,14 @@ function AppContent() {
 
   // Load only the signed-in organizer's records from the server.
   useEffect(() => {
-    if (!currentUser || ['PUBLIC_REGISTER', 'PUBLIC_SUMMARY', 'PUBLIC_REGISTRATIONS', 'OBS'].includes(viewMode) && new URLSearchParams(window.location.search).has('tournamentId')) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!currentUser || startsInPlayerMode() || ['simulator', 'device'].includes(params.get('mode') || '') ||
+      (params.has('tournamentId') && ['PUBLIC_REGISTER', 'PUBLIC_SUMMARY', 'PUBLIC_REGISTRATIONS', 'OBS'].includes(viewMode))) return;
     let cancelled = false;
     setDataError('');
     dbService.setScope(currentUser.id);
     const cacheKey = 'auction-roster:' + currentUser.id;
+    const requestedId = params.get('tournamentId');
     let hasCachedRoster = false;
 
     function applyRoster(data: any) {
@@ -341,7 +346,6 @@ function AppContent() {
       // pull the organizer away from the view they are already using.
       if (appliedNavigation.current !== currentUser.id) {
         appliedNavigation.current = currentUser.id;
-        const requestedId = new URLSearchParams(window.location.search).get('tournamentId');
         const requested = data.tournaments?.find((t: Tournament) => t.id === requestedId);
         // A refresh during the auction returns to the same tournament and screen.
         let remembered: { id?: string; view?: ViewMode } = {};
@@ -350,11 +354,13 @@ function AppContent() {
         const opened = requested || resumed || data.tournaments?.[0];
         setActiveTournamentId(opened?.id || '');
         if (opened) setRules(opened.rules || initialRules);
-        if (new URLSearchParams(window.location.search).get('mode') !== 'summary') {
-          if (new URLSearchParams(window.location.search).get('mode') === 'players' && requested) setViewMode('PLAYERS');
-          else if (resumed && remembered.view && RESUMABLE_VIEWS.includes(remembered.view)) setViewMode(remembered.view);
-          else if (currentUser.role === 'ADMIN') setViewMode('ADMIN_PANEL');
-          else setViewMode(data.tournaments?.length === 1 ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS');
+        if (params.get('mode') !== 'summary') {
+          let organizerView: ViewMode = currentUser.role === 'ADMIN' ? 'ADMIN_PANEL'
+            : data.tournaments?.length === 1 ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS';
+          if (resumed && remembered.view && RESUMABLE_VIEWS.includes(remembered.view)) organizerView = remembered.view;
+          if (requested && params.get('mode') === 'players') organizerView = 'PLAYERS';
+          if (requested && params.get('mode') === 'paddle') organizerView = 'PADDLE';
+          setViewMode(current => current === 'PLAYER' ? current : organizerView);
         }
       }
       setDataReady(true);
@@ -368,12 +374,17 @@ function AppContent() {
       if (cached) cachedRoster = JSON.parse(cached);
     } catch { /* ignore malformed cache */ }
     if (appliedNavigation.current !== currentUser.id) setDataReady(false);
-    if (cachedRoster?.success) { hasCachedRoster = true; applyRoster(cachedRoster); }
+    // A cache from before the requested tournament existed can't select its screen.
+    hasCachedRoster = !!cachedRoster?.success &&
+      (!requestedId || cachedRoster.tournaments?.some((item: Tournament) => item.id === requestedId));
+    if (hasCachedRoster) applyRoster(cachedRoster);
 
     dbService.flushSync()
-      .then(() => loadSnapshot(cacheKey, () => dbService.fetchBootstrapData()))
+      .then(() => dbService.fetchBootstrapData())
       .then((data) => {
-        if (!data?.success && !hasCachedRoster && !cancelled) setDataError('Could not load your tournaments');
+        if (cancelled) return;
+        if (data?.success) cacheSnapshot(cacheKey, data);
+        else if (!hasCachedRoster) setDataError('Could not load your tournaments');
         applyRoster(data);
       })
       .catch((err) => {
@@ -978,11 +989,10 @@ function AppContent() {
 
   const handleRegisterPlayer = async (newPlayer: Player): Promise<Player> => {
     if (!publicTournament) throw new Error('Tournament is unavailable');
-    const response = await fetch(`/api/public/tournaments/${encodeURIComponent(publicTournament.id)}/register`, {
+    const data = await requestJson(`/api/public/tournaments/${encodeURIComponent(publicTournament.id)}/register`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player: newPlayer }),
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Registration failed');
+    if (!data?.player) throw new Error('Registration could not be confirmed. Please try again.');
     return data.player;
   };
 
@@ -1023,8 +1033,8 @@ function AppContent() {
   if (viewMode === 'SIMULATOR') {
     return (
       <DeviceSimulatorView
-        tournament={tournament}
-        onClose={() => setViewMode('TOURNAMENT_OVERVIEW')}
+        tournamentId={new URLSearchParams(window.location.search).get('tournamentId') || undefined}
+        onClose={() => window.location.assign(window.location.pathname)}
       />
     );
   }
@@ -1353,13 +1363,6 @@ function AppContent() {
         tournamentsCount={tournaments.length}
         teamsCount={teams.length}
         playersCount={players.length}
-        onReloadData={() => {
-          dbService.fetchBootstrapData().then((data) => {
-            if (data?.tournaments) setTournaments(data.tournaments);
-            if (data?.teams) setTeams(data.teams);
-            if (data?.players) setPlayers(data.players);
-          });
-        }}
       />)}
 
       {/* Interactive Fortune Wheel Modal */}

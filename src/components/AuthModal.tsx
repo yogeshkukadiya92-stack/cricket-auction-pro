@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { requestJson } from '../../shared/requestJson.js';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { User } from '../types';
@@ -11,6 +12,7 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess, initialMode = 'LOGIN' }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -24,11 +26,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     setMode(initialMode);
     setError(null);
     setPassword('');
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', onKey); };
+    setShowPassword(false);
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => dialog?.close();
   }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
@@ -38,19 +39,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (loading) return;
     setError(null);
     if (registering && !/^\d{5}$/.test(password) && password.length < 12) { setError('Use exactly 5 digits, or at least 12 characters.'); return; }
     setLoading(true);
     try {
-      const response = await fetch(registering ? '/api/auth/register' : '/api/auth/login', {
+      const data = await requestJson(registering ? '/api/auth/register' : '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(registering
           ? { name: name.trim(), email: email.trim(), password }
           : { email: email.trim(), password, ...(mode === 'ADMIN_LOGIN' ? { loginAs: 'ADMIN' } : {}) }),
       });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.error || 'Please try again.');
+      if (!data?.success) throw new Error(data?.error || 'Please try again.');
       onSuccess(data.user);
       onClose();
     } catch (err) {
@@ -61,9 +62,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-obsidian-950/85 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <dialog ref={dialogRef} aria-labelledby="auth-title"
+      onCancel={event => { event.preventDefault(); if (!loading) onClose(); }}
+      className="m-auto w-full max-w-sm bg-transparent p-4 text-white backdrop:bg-obsidian-950/85 backdrop:backdrop-blur-sm">
       <div className="cap-rise relative w-full max-w-sm rounded-3xl border border-white/15 bg-obsidian-850 p-6 text-white">
-        <button type="button" onClick={onClose} aria-label="Close" className="btn-icon absolute top-3 right-3"><X className="w-5 h-5" /></button>
+        <button type="button" disabled={loading} onClick={onClose} aria-label="Close" className="btn-icon absolute top-3 right-3"><X className="w-5 h-5" /></button>
         <h2 id="auth-title" className="font-display text-4xl font-extrabold leading-tight pr-10">
           {mode === 'ADMIN_LOGIN' ? 'Admin sign in' : registering ? 'Create account' : 'Sign in'}
         </h2>
@@ -74,7 +77,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             <input type="text" required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="field" />
           </label>}
           <label className="block"><span className="field-label">Email</span>
-            <input type="email" id="organizer-login-email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className="field" />
+            <input type="email" autoFocus id="organizer-login-email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className="field" />
           </label>
           <label className="block"><span className="field-label">Password{registering && <span className="font-medium text-slate-400"> · 5 digits or 12+ characters</span>}</span>
             <span className="relative block">
@@ -87,12 +90,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           </button>
         </form>
 
-        {mode !== 'ADMIN_LOGIN' && <button type="button" onClick={() => switchMode(registering ? 'LOGIN' : 'REGISTER')} className="mt-3 w-full min-h-11 text-sm font-bold text-gold-400 hover:text-gold-300">
+        {mode !== 'ADMIN_LOGIN' && <button type="button" disabled={loading} onClick={() => switchMode(registering ? 'LOGIN' : 'REGISTER')} className="mt-3 w-full min-h-11 text-sm font-bold text-gold-400 hover:text-gold-300">
           {registering ? 'I already have an account' : 'New here? Create an account'}
         </button>}
-        {mode === 'ADMIN_LOGIN' && <button type="button" onClick={() => switchMode('LOGIN')} className="mt-3 w-full min-h-11 text-sm font-bold text-slate-400 hover:text-white">Organizer sign in</button>}
+        {mode === 'ADMIN_LOGIN' && <button type="button" disabled={loading} onClick={() => switchMode('LOGIN')} className="mt-3 w-full min-h-11 text-sm font-bold text-slate-400 hover:text-white">Organizer sign in</button>}
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 };

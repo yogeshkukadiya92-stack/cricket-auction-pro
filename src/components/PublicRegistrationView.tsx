@@ -2,7 +2,7 @@ import { Hint } from '../ui/kit';
 import { qrDataUrl } from '../utils/qr';
 import { notify } from '../ui/kit';
 import { registrationPayment } from '../../shared/registrationPayment.js';
-import { normalizeMobile, isUploadedImage } from '../../shared/registrationValidation.js';
+import { normalizeMobile, isUploadedImage, hasRegistrationDeadlinePassed } from '../../shared/registrationValidation.js';
 import { getPaymentLinks } from '../../shared/paymentLinks.js';
 import React, { useState, useRef } from 'react';
 import {
@@ -55,8 +55,8 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<PlayerRole>('ALL_ROUNDER');
-  const [battingStyle, setBattingStyle] = useState('Right Hand Batsman');
-  const [bowlingStyle, setBowlingStyle] = useState('Right Arm Fast');
+  const [battingStyle, setBattingStyle] = useState('Right Hand Opening Batsman');
+  const [bowlingStyle, setBowlingStyle] = useState('Right Arm Fast (Pace)');
   const [matches, setMatches] = useState(0);
   const [runs, setRuns] = useState(0);
   const [wickets, setWickets] = useState(0);
@@ -136,8 +136,13 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   const generatedQrUrl = qrDataUrl(upiDeepLink);
   const activeQrUrl = tournament.gpayQrUrl || (paymentLinks ? generatedQrUrl : '');
 
-  const handleCopyText = (text: string, type: 'gpay' | 'upi') => {
-    navigator.clipboard.writeText(text);
+  const handleCopyText = async (text: string, type: 'gpay' | 'upi') => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      notify('Could not copy. Select the displayed payment details to copy them.', 'warn');
+      return;
+    }
     if (type === 'gpay') {
       setCopiedGpay(true);
       setTimeout(() => setCopiedGpay(false), 2000);
@@ -150,7 +155,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    if (duplicateMobile === normalizeMobile(mobile)) { setSubmitError(mobileNotice); return; }
+    if (duplicateMobile && duplicateMobile === normalizeMobile(mobile)) { setSubmitError(mobileNotice); return; }
     if (!fullName.trim() || !mobile.trim()) {
       notify('Enter your full name and mobile number.', 'warn');
       return;
@@ -253,6 +258,19 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
     );
   }
 
+  const deadlinePassed = hasRegistrationDeadlinePassed(tournament.registrationDeadline);
+  if (tournament.registrationOpen === false || deadlinePassed) {
+    return <main className="min-h-screen bg-obsidian-950 text-white grid place-items-center p-4">
+      <div className="panel max-w-lg p-6 sm:p-8 text-center space-y-3">
+        <Lock aria-hidden="true" className="w-8 h-8 mx-auto text-gold-400" />
+        <h1 className="font-display text-3xl font-extrabold">Registration is closed</h1>
+        <p className="break-words text-slate-300">{tournament.name}</p>
+        {deadlinePassed && <p className="text-sm text-slate-400">The sign-up deadline has passed.</p>}
+        <button type="button" onClick={onBack} className="btn btn-ghost"><ArrowLeft className="w-4 h-4" />Back</button>
+      </div>
+    </main>;
+  }
+
   return (
     <div className="min-h-screen bg-obsidian-950 text-slate-100 flex flex-col justify-between selection:bg-gold-500 selection:text-black stadium-beam">
       {/* Top Tournament Header Bar */}
@@ -332,11 +350,11 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1">
+                    <label htmlFor="registration-name" className="text-xs font-bold text-slate-300 block mb-1">
                       Full Name <span className="text-red-400">*</span>
                     </label>
-                    <input
-                      type="text"
+                    <input id="registration-name"
+                      type="text" autoComplete="name"
                       required
                       placeholder="e.g. Priyesh Patel"
                       value={fullName}
@@ -346,11 +364,11 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1">
+                    <label htmlFor="registration-mobile" className="text-xs font-bold text-slate-300 block mb-1">
                       WhatsApp number <span className="text-red-400">*</span>
                     </label>
-                    <input
-                      type="tel"
+                    <input id="registration-mobile"
+                      type="tel" autoComplete="tel"
                       required
                       placeholder="+91 98250 12345"
                       value={mobile}
@@ -365,11 +383,11 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1">
+                  <label htmlFor="registration-email" className="text-xs font-bold text-slate-300 block mb-1">
                     Email (optional)
                   </label>
-                  <input
-                    type="email"
+                  <input id="registration-email"
+                    type="email" autoComplete="email"
                     placeholder="player@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -402,6 +420,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                           key={item.r}
                           type="button"
                           onClick={() => setRole(item.r)}
+                          aria-pressed={isSel}
                           className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
                             isSel
                               ? 'border-gold-400 bg-gold-500/20 text-gold-300 shadow-glow-gold font-black'
@@ -418,10 +437,10 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1">
+                    <label htmlFor="registration-batting" className="text-xs font-bold text-slate-300 block mb-1">
                       Batting Style
                     </label>
-                    <select
+                    <select id="registration-batting"
                       value={battingStyle}
                       onChange={(e) => setBattingStyle(e.target.value)}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:border-gold-400 focus:outline-none"
@@ -435,10 +454,10 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1">
+                    <label htmlFor="registration-bowling" className="text-xs font-bold text-slate-300 block mb-1">
                       Bowling Style
                     </label>
-                    <select
+                    <select id="registration-bowling"
                       value={bowlingStyle}
                       onChange={(e) => setBowlingStyle(e.target.value)}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:border-gold-400 focus:outline-none"
@@ -455,39 +474,39 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                 </div>
 
                 {/* Stats */}
-                <div className="grid grid-cols-4 gap-2 pt-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
                   <div>
-                    <label className="caption text-[11px] font-bold text-slate-400 block mb-1">Matches</label>
-                    <input
-                      type="number"
+                    <label htmlFor="registration-matches" className="caption text-[11px] font-bold text-slate-400 block mb-1">Matches</label>
+                    <input id="registration-matches"
+                      type="number" min={0}
                       value={matches}
                       onChange={(e) => setMatches(Number(e.target.value))}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-lg p-1.5 text-xs text-white"
                     />
                   </div>
                   <div>
-                    <label className="caption text-[11px] font-bold text-slate-400 block mb-1">Total Runs</label>
-                    <input
-                      type="number"
+                    <label htmlFor="registration-runs" className="caption text-[11px] font-bold text-slate-400 block mb-1">Total Runs</label>
+                    <input id="registration-runs"
+                      type="number" min={0}
                       value={runs}
                       onChange={(e) => setRuns(Number(e.target.value))}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-lg p-1.5 text-xs text-white"
                     />
                   </div>
                   <div>
-                    <label className="caption text-[11px] font-bold text-slate-400 block mb-1">Wickets</label>
-                    <input
-                      type="number"
+                    <label htmlFor="registration-wickets" className="caption text-[11px] font-bold text-slate-400 block mb-1">Wickets</label>
+                    <input id="registration-wickets"
+                      type="number" min={0}
                       value={wickets}
                       onChange={(e) => setWickets(Number(e.target.value))}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-lg p-1.5 text-xs text-white"
                     />
                   </div>
                   <div>
-                    <label className="caption text-[11px] font-bold text-slate-400 block mb-1">Strike Rate (SR)</label>
-                    <input
-                      type="number"
-                      step="0.1"
+                    <label htmlFor="registration-strike-rate" className="caption text-[11px] font-bold text-slate-400 block mb-1">Strike Rate (SR)</label>
+                    <input id="registration-strike-rate"
+                      type="number" min={0}
+                      step="any"
                       value={strikeRate}
                       onChange={(e) => setStrikeRate(Number(e.target.value))}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-lg p-1.5 text-xs text-white"
@@ -508,13 +527,14 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                     className="w-20 h-20 rounded-2xl object-cover border-2 border-gold-400/50 shadow-md"
                   />
                   <div className="flex-1 space-y-1 text-center sm:text-left">
-                    <p className="text-xs font-bold text-white">Upload a clear, front-facing photo</p>
+                    <label htmlFor="registration-photo" className="text-xs font-bold text-white">Upload a clear, front-facing photo</label>
                     <p className="caption text-[11px] text-slate-400">Passport-style, shown on the big screen.</p>
                     <input
                       type="file"
+                      id="registration-photo"
                       accept="image/*"
                       onChange={handlePhotoUpload}
-                      className="text-xs text-slate-400 file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-gold-500 file:text-black hover:file:bg-gold-400 cursor-pointer pt-1"
+                      className="max-w-full text-xs text-slate-400 file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-gold-500 file:text-black hover:file:bg-gold-400 cursor-pointer pt-1"
                     />
                   </div>
                 </div>
@@ -530,11 +550,12 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                   <div className="space-y-3">
                     {customFields.map((field) => {
                       if (!field.enabled) return null;
-                      const val = customValues[field.id] || '';
+                      const val = customValues[field.id] ?? '';
+                      const inputId = `registration-custom-${field.id}`;
 
                       return (
                         <div key={field.id}>
-                          <label className="text-xs font-bold text-slate-300 block mb-1">
+                          <label htmlFor={inputId} className="text-xs font-bold text-slate-300 block mb-1">
                             {field.label} {field.required && <span className="text-red-400">*</span>}
                           </label>
 
@@ -547,6 +568,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                           {field.type === 'text' && (
                             <input
                               type="text"
+                              id={inputId}
                               required={field.required}
                               placeholder={field.placeholder || ''}
                               value={val}
@@ -558,6 +580,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                           {field.type === 'number' && (
                             <input
                               type="number"
+                              id={inputId}
                               required={field.required}
                               placeholder={field.placeholder || ''}
                               value={val}
@@ -568,6 +591,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
                           {field.type === 'select' && (
                             <select
+                              id={inputId}
                               required={field.required}
                               value={val}
                               onChange={(e) => handleCustomFieldChange(field.id, e.target.value)}
@@ -585,6 +609,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                           {field.type === 'textarea' && (
                             <textarea
                               rows={2}
+                              id={inputId}
                               required={field.required}
                               placeholder={field.placeholder || ''}
                               value={val}
@@ -597,6 +622,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                             <label className="flex items-center gap-2 text-xs text-slate-300 font-semibold cursor-pointer">
                               <input
                                 type="checkbox"
+                                id={inputId}
                                 required={field.required}
                                 checked={!!val}
                                 onChange={(e) => handleCustomFieldChange(field.id, e.target.checked)}
@@ -843,11 +869,11 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
                       {/* 3. Transaction UTR / Ref Number */}
                       <div>
-                        <label className="text-xs font-bold text-slate-300 block mb-1">
+                        <label htmlFor="registration-utr" className="text-xs font-bold text-slate-300 block mb-1">
                           UTR number (optional)
                         </label>
-                        <input
-                          type="text"
+                        <input id="registration-utr"
+                          type="text" inputMode="numeric"
                           value={paymentUtr}
                           onChange={(e) => setPaymentUtr(e.target.value)}
                           placeholder="12-digit UPI reference"

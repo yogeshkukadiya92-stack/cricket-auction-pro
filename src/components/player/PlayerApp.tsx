@@ -26,6 +26,13 @@ export const PlayerApp: React.FC<PlayerAppProps> = ({ onExit }) => {
   const [stack, setStack] = useState<Screen[]>([]);
   const [directoryVisited, setDirectoryVisited] = useState(false);
   const meInFlight = useRef(false);
+  const historyScope = useRef(0);
+  const sessionExpired = useCallback(() => {
+    historyScope.current++;
+    setMe(null);
+    setStack([]);
+    setStatus('signedOut');
+  }, []);
 
   const loadMe = useCallback(async (silent = false) => {
     if (meInFlight.current) return;
@@ -35,10 +42,10 @@ export const PlayerApp: React.FC<PlayerAppProps> = ({ onExit }) => {
       setMe(await playerApi.me());
       setStatus('ready'); setError('');
     } catch (err) {
-      if (err instanceof PlayerApiError && err.status === 401) { setMe(null); setStatus('signedOut'); return; }
+      if (err instanceof PlayerApiError && err.status === 401) { sessionExpired(); return; }
       if (!silent) { setError((err as Error).message); setStatus(s => (s === 'ready' ? s : 'error')); }
     } finally { meInFlight.current = false; }
-  }, []);
+  }, [sessionExpired]);
 
   useEffect(() => { void loadMe(); }, [loadMe]);
 
@@ -51,28 +58,32 @@ export const PlayerApp: React.FC<PlayerAppProps> = ({ onExit }) => {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [status, tab, stack.length, loadMe]);
 
-  // In-app screens use browser history so the Android back button / browser back work naturally.
+  // Restore the actual screen stack for both backward and forward navigation.
   useEffect(() => {
-    const onPop = () => setStack(s => s.slice(0, -1));
+    historyScope.current = Date.now();
+    const onPop = (event: PopStateEvent) => {
+      const entry = event.state?.capPlayerNavigation;
+      setStack(entry?.scope === historyScope.current ? entry.stack : []);
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const push = (screen: Screen) => {
-    window.history.pushState({ capPlayerScreen: screen.name }, '');
-    setStack(s => [...s, screen]);
+    const next = [...stack, screen];
+    window.history.pushState({ capPlayerNavigation: { scope: historyScope.current, stack: next } }, '');
+    setStack(next);
     window.scrollTo({ top: 0 });
   };
   const back = () => { if (stack.length) window.history.back(); };
 
-  const sessionExpired = () => { setMe(null); setStack([]); setStatus('signedOut'); };
-
   const logout = async () => {
     try { await playerApi.logout(); } catch { /* cookie is cleared server-side when reachable */ }
-    setMe(null); setStack([]); setTab('home'); setStatus('signedOut');
+    sessionExpired();
+    setTab('home');
   };
 
   if (status === 'loading') {
-    return <main className="min-h-screen bg-obsidian-950 grid place-items-center"><Loader2 className="w-8 h-8 text-gold-400 animate-spin" /></main>;
+    return <main role="status" className="min-h-screen bg-obsidian-950 grid place-items-center"><Loader2 aria-hidden="true" className="w-8 h-8 text-gold-400 animate-spin" /><span className="sr-only">Loading player account</span></main>;
   }
   if (status === 'signedOut') {
     return <PlayerAuthScreen onSignedIn={() => { setStatus('loading'); void loadMe(); }} onBack={onExit} />;

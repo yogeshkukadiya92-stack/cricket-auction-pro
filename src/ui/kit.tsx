@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, CircleHelp, Copy, Info, X } from 'lucide-react';
 
 /* ---------- Toasts and confirm dialogs (replace browser alert / confirm) ---------- */
@@ -136,19 +136,54 @@ export interface MenuItem { label: string; icon?: React.ElementType; onClick?: (
 export function Menu({ label, icon: Icon, items, align = 'right', className = 'btn btn-ghost' }: { label: string; icon?: React.ElementType; items: MenuItem[]; align?: 'left' | 'right'; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useOutside(ref, () => setOpen(false), open);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => { trigger.current?.focus(); setOpen(false); };
+  useOutside(ref, () => {
+    if (menu.current?.contains(document.activeElement)) trigger.current?.focus();
+    setOpen(false);
+  }, open);
+  useLayoutEffect(() => {
+    const wrapper = ref.current;
+    const popup = menu.current;
+    if (!open || !wrapper || !popup) return;
+    const place = () => {
+      const anchor = wrapper.getBoundingClientRect();
+      const width = popup.offsetWidth;
+      const preferred = align === 'right' ? anchor.right - width : anchor.left;
+      const left = Math.max(8, Math.min(preferred, document.documentElement.clientWidth - width - 8));
+      popup.style.left = `${left - anchor.left}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open, align]);
+  useEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+  }, [open]);
+
   return <div ref={ref} className="relative">
-    <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={className}>
+    <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={className}>
       {Icon && <Icon className="w-4 h-4" />}{label}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
     </button>
-    {open && <div role="menu" className={`cap-rise absolute z-50 top-full mt-1.5 min-w-56 rounded-xl border border-white/15 bg-obsidian-800 p-1.5 shadow-glass ${align === 'right' ? 'right-0' : 'left-0'}`}>
+    {open && <div ref={menu} role="menu" aria-label={label} onKeyDown={event => {
+      const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+      if (!keys.includes(event.key)) return;
+      event.preventDefault();
+      const choices = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')];
+      if (!choices.length) return;
+      const index = choices.findIndex(item => item === document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length;
+      choices[next]?.focus();
+    }} className="cap-rise absolute z-50 top-full mt-1.5 w-max min-w-56 max-w-[calc(100vw-1rem)] rounded-xl border border-white/15 bg-obsidian-800 p-1.5 shadow-glass">
       {items.map((item) => {
         const ItemIcon = item.icon;
         const cls = `w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors disabled:opacity-40 ${item.danger ? 'text-red-300 hover:bg-red-500/10' : 'text-slate-200 hover:bg-white/5 hover:text-white'}`;
         const content = <>{ItemIcon && <ItemIcon className="w-4 h-4 shrink-0" />}{item.label}</>;
         return item.href
-          ? <a key={item.label} role="menuitem" href={item.href} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)} className={cls}>{content}</a>
-          : <button key={item.label} role="menuitem" type="button" disabled={item.disabled} onClick={() => { setOpen(false); item.onClick?.(); }} className={cls}>{content}</button>;
+          ? <a key={item.label} role="menuitem" href={item.href} target="_blank" rel="noopener noreferrer" onClick={close} className={cls}>{content}</a>
+          : <button key={item.label} role="menuitem" type="button" disabled={item.disabled} onClick={() => { close(); item.onClick?.(); }} className={cls}>{content}</button>;
       })}
     </div>}
   </div>;

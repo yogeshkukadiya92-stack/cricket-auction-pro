@@ -15,7 +15,7 @@ import { approveRegistration, migrateAutomaticApproval } from '../shared/playerA
 import { registerPublicDirectoryRoutes } from './publicDirectoryRoutes.js';
 import { registerOrganizerAccountRoutes } from './organizerAccountRoutes.js';
 import { registerRegistrationRoutes } from './registrationRoutes.js';
-import { normalizeMobile, isUploadedImage } from '../shared/registrationValidation.js';
+import { normalizeMobile, isUploadedImage, hasRegistrationDeadlinePassed } from '../shared/registrationValidation.js';
 import { migratePlayerAccounts, registerPlayerRoutes } from './playerRoutes.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -457,7 +457,7 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
   const player = req.body?.player;
   if (!object(player) || typeof player.name !== 'string' || !player.name.trim() || typeof player.mobile !== 'string' || !player.mobile.trim()) return bad(res, 400, 'Name and mobile are required');
   const tournament = result.rows[0].data;
-  if (tournament.registrationDeadline && new Date(`${tournament.registrationDeadline}T23:59:59+05:30`) < new Date()) return bad(res, 400, 'Registration deadline has passed');
+  if (hasRegistrationDeadlinePassed(tournament.registrationDeadline)) return bad(res, 400, 'Registration deadline has passed');
   if (player.name.trim().length > 100 || !/^\+?[\d\s()-]{7,20}$/.test(player.mobile.trim())) return bad(res, 400, 'Enter a valid name and mobile number');
   if (!['BATSMAN', 'BOWLER', 'ALL_ROUNDER', 'WICKET_KEEPER'].includes(player.role)) return bad(res, 400, 'Invalid player role');
   if (!object(player.stats) || ['matches','runs','wickets','strikeRate'].some(key => !Number.isFinite(player.stats[key]) || player.stats[key] < 0)) return bad(res, 400, 'Enter valid non-negative player statistics');

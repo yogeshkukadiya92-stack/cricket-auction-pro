@@ -63,13 +63,26 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
   const hasTournament = !!tournament.id;
   const [sound, setSound] = useState(sounds.enabled);
   const [sheet, setSheet] = useState(false);
+  const sheetRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = sheetRef.current;
+    if (!sheet || !dialog) return;
+    dialog.showModal();
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const closeOnDesktop = () => { if (desktop.matches) setSheet(false); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => { dialog.close(); desktop.removeEventListener('change', closeOnDesktop); };
+  }, [sheet]);
   const compactRail = mode === 'STAGE';
   const switcher = usePopover();
   const account = usePopover();
 
   const go = (next: ViewMode) => { sounds.playTick(); setSheet(false); onSelect(next); window.scrollTo({ top: 0 }); };
   const toggleSound = () => { sounds.enabled = !sound; setSound(!sound); };
-  const fullscreen = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); };
+  const fullscreen = () => {
+    const change = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
+    void change?.catch(() => {});
+  };
   const visibleGroups = hasTournament ? groups : [];
 
   const accountItems = <>
@@ -155,8 +168,12 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
       </div>
     </nav>}
 
-    {sheet && <div className="md:hidden fixed inset-0 z-50 bg-obsidian-950/80 backdrop-blur-sm" onClick={() => setSheet(false)}>
-      <div role="dialog" aria-modal="true" aria-label="More" onClick={(event) => event.stopPropagation()} className="cap-rise absolute bottom-0 inset-x-0 max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-obsidian-850 p-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
+    {sheet && <dialog ref={sheetRef} aria-label="More"
+      onCancel={event => { event.preventDefault(); setSheet(false); }}
+      onClick={event => {
+        if (event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) setSheet(false);
+      }}
+      className="cap-rise fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-obsidian-850 p-4 pb-[max(env(safe-area-inset-bottom),1rem)] text-white backdrop:bg-obsidian-950/80 backdrop:backdrop-blur-sm">
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-display text-2xl font-extrabold text-white">More</h2>
           <button onClick={() => setSheet(false)} aria-label="Close" className="btn-icon"><X className="w-5 h-5" /></button>
@@ -170,8 +187,7 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
           <button onClick={() => { setSheet(false); onOpenBackup(); }} className="tile p-3 min-h-20 flex flex-col items-center justify-center gap-1.5 text-center text-xs font-bold text-slate-200"><Database className="w-5 h-5" />Backup</button>
           <button onClick={() => go('ORGANIZER_PROFILE')} className="tile p-3 min-h-20 flex flex-col items-center justify-center gap-1.5 text-center text-xs font-bold text-slate-200"><UserRound className="w-5 h-5" />Profile</button>
         </div>
-      </div>
-    </div>}
+    </dialog>}
   </div>;
 }
 

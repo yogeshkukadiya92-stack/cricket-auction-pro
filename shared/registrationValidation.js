@@ -5,3 +5,8 @@ export function normalizeMobile(value) {
   return digits;
 }
 export const isUploadedImage = value => typeof value === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value);
+
+
+export function hasRegistrationDeadlinePassed(deadline, now = Date.now()) {
+  return Boolean(deadline) && now > Date.parse(`${deadline}T23:59:59.999+05:30`);
+}
