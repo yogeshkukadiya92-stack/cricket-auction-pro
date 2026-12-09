@@ -62,7 +62,7 @@ export const renderTeamSquadImage = async (
   const sorted = [...squad].sort((a, b) => (b.soldPrice || 0) - (a.soldPrice || 0));
   const W = 1080;
   const cols = 2;
-  const rowH = 120;
+  const rowH = sorted.some((player) => player.mobile?.trim()) ? 152 : 120;
   const headerH = 330;
   const rows = Math.ceil(sorted.length / cols) || 1;
   const H = headerH + rows * rowH + 110;
@@ -114,6 +114,11 @@ export const renderTeamSquadImage = async (
   ctx.fillStyle = '#94a3b8';
   ctx.font = font('600', 30);
   ctx.fillText(fitText(ctx, team.ownerName ? `Owner: ${team.ownerName}` : '', W - 300), 240, 220);
+  const ownerMobile = team.ownerMobile?.trim();
+  if (ownerMobile) {
+    ctx.font = font('600', 26);
+    ctx.fillText(`Mobile: ${ownerMobile}`, 240, team.ownerName ? 253 : 220, W - 300);
+  }
 
   const spent = team.totalPurse - team.remainingPurse;
   ctx.font = font('800', 30);
@@ -152,6 +157,13 @@ export const renderTeamSquadImage = async (
     ctx.textAlign = 'right';
     ctx.fillText(formatPrice(p.soldPrice || 0), x + cellW - 16, y + 84);
     ctx.textAlign = 'left';
+
+    const mobile = p.mobile?.trim();
+    if (mobile) {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = font('600', 23);
+      ctx.fillText(`Mobile: ${mobile}`, x + 108, y + 117, cellW - 124);
+    }
   });
 
   // Footer role counts
