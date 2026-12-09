@@ -38,6 +38,13 @@ interface StageViewProps {
   onUndoBid?: () => void;
 }
 
+const stageRoleLabels: Record<Player['role'], string> = {
+  BATSMAN: 'Batsman',
+  BOWLER: 'Bowler',
+  ALL_ROUNDER: 'All-rounder',
+  WICKET_KEEPER: 'Wicket keeper',
+};
+
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 export const StageView: React.FC<StageViewProps> = ({
@@ -98,8 +105,8 @@ export const StageView: React.FC<StageViewProps> = ({
   return (
     <div className="auction-stage relative">
       {toolbar}
-      <div className="stage-main panel pitch-stripes overflow-hidden grid lg:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.4fr)]">
-        <div className="stage-grid min-h-0 p-4 sm:p-6 flex items-center justify-center border-b lg:border-b-0 lg:border-r border-white/10">
+      <div className="stage-main panel pitch-stripes overflow-hidden grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <div className="stage-grid min-h-0 p-3 sm:p-4 flex items-center justify-center border-b lg:border-b-0 lg:border-r border-white/10">
           <PlayerCard3D player={displayPlayer} showUnsold={isUnsold && !isSold} isBigStage />
         </div>
         <div className="flex flex-col min-w-0 min-h-0">
@@ -111,7 +118,15 @@ export const StageView: React.FC<StageViewProps> = ({
             )}
           </div>
 
-          <div className="relative flex-1 p-5 sm:p-8 flex flex-col justify-[safe_center] min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>
+          <div className="relative flex-1 p-4 sm:p-6 flex flex-col justify-start min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>
+            <div className="mb-4 border-b border-white/10 pb-4">
+              <h1 className="font-display text-[clamp(2.25rem,4.2vw,5.5rem)] font-black leading-[1.05] text-white [overflow-wrap:anywhere]">
+                {displayPlayer.name}
+              </h1>
+              <p className="mt-2 font-display text-[clamp(1.5rem,2.4vw,3rem)] font-extrabold leading-tight text-gold-400">
+                {stageRoleLabels[displayPlayer.role]}
+              </p>
+            </div>
             <p className="text-sm font-extrabold text-slate-300">{currentBid > 0 ? 'Highest bid' : 'Base price'}</p>
             <p key={currentBid} className="cap-bid score leading-tight text-white text-[clamp(2.75rem,5.5vw,5.5rem)] truncate">{price(currentBid > 0 ? currentBid : displayPlayer.basePrice)}</p>
             {leadingTeam

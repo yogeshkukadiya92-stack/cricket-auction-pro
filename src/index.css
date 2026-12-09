@@ -81,7 +81,7 @@
   .auction-stage > .stage-main { flex: 1 1 auto; min-height: 0; }
   .auction-stage .stage-main > * { min-height: 0; }
   .auction-stage .stage-grid, .auction-stage .stage-card-wrap { height: 100%; }
-  .auction-stage .stage-card { height: 100%; max-height: 520px; min-height: 0; }
+  .auction-stage .stage-card { height: 100%; min-height: 0; }
   .auction-stage > section[aria-label="Auction controls"] { max-height: 42%; overflow-y: auto; }
 }
 :fullscreen .auction-stage { --stage-offset: 4vw; height: calc(100dvh - var(--stage-offset)); }
