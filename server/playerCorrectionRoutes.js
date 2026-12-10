@@ -106,9 +106,12 @@ app.post('/api/tournaments/:id/player-correction', requireUser, async (req, res)
     await client.query('BEGIN');
     if (!await owns(req.params.id, req.user.id, client)) throw new Error('Tournament not found');
     const tournament = await client.query('SELECT data FROM tournaments WHERE id=$1 FOR UPDATE', [req.params.id]);
-    const { action, playerId, teamId, amount } = req.body || {};
+    const { action, playerId, teamId, amount, expectedStatus } = req.body || {};
     if (!['SOLD','UNSOLD','AVAILABLE','DELETE','RESTORE'].includes(action)) throw new Error('Invalid correction');
     const rows = await client.query("SELECT CASE WHEN id=$2 THEN data ELSE data - 'photoUrl' - 'paymentScreenshotUrl' - 'customData' END AS data FROM players WHERE tournament_id=$1", [req.params.id, playerId]);
+    if (expectedStatus !== undefined && rows.rows.find(r => r.data.id === playerId)?.data.status !== expectedStatus) {
+      throw new Error('The player status has changed. Refresh the list and try again.');
+    }
     const teamRows = await client.query('SELECT data FROM teams WHERE tournament_id=$1', [req.params.id]);
     let changedPlayer = null;
     let changedTeams = teamRows.rows.map(r => r.data);

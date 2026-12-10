@@ -964,14 +964,14 @@ function AppContent() {
 
   const handleLaunchAcceleratedRound = (discountPercent: number) => { void runAuctionCommand('ACCELERATE', { discountPercent }); };
 
-  const handlePlayerCorrection = async (action: string, playerId: string, teamId?: string, amount?: number) => {
+  const handlePlayerCorrection = async (action: string, playerId: string, teamId?: string, amount?: number, expectedStatus?: Player['status']) => {
     if (settling.current) throw new Error('Another change is being saved. Please try again.');
     settling.current = true;
     mutationRevision.current++;
     try {
       await dbService.flushSync();
       await flushBids();
-      const response = await fetch(`/api/tournaments/${encodeURIComponent(activeTournamentId)}/player-correction`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, playerId, teamId, amount }) });
+      const response = await fetch(`/api/tournaments/${encodeURIComponent(activeTournamentId)}/player-correction`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, playerId, teamId, amount, expectedStatus }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Correction failed');
       // Apply the committed mutation directly, without refetching every player photo.
@@ -1191,6 +1191,7 @@ function AppContent() {
             onUnsold={handleUnsold}
             onUndoBid={handleUndoBid}
             onReverseSale={handleReverseSale}
+            onCorrectUnsold={(player, status, teamId, amount) => handlePlayerCorrection(status, player.id, teamId, amount, 'UNSOLD')}
             onNextPlayer={handleRandomDraw}
             onSelectPlayer={handleSelectPlayer}
           />

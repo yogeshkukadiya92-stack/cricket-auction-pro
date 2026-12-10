@@ -1,22 +1,40 @@
 import React, { useState } from 'react';
 import { Player, Team } from '../types';
-import { ask } from '../ui/kit';
+import { ask, notify } from '../ui/kit';
 import { TeamLogo } from './TeamLogo';
 import { formatAuctionPrice } from '../utils/currency';
 
 type Filter = 'ALL' | 'SOLD' | 'UNSOLD' | 'REMAINING';
-export function StageAuctionSummary({ players, teams, tournamentName, currency, busy, onReverseSale, onBack }: {
+export type CorrectUnsoldPlayer = (player: Player, status: 'AVAILABLE' | 'SOLD', teamId?: string, amount?: number) => Promise<void>;
+
+export function StageAuctionSummary({ players, teams, tournamentName, currency, busy, onReverseSale, onCorrectUnsold, onBack }: {
   players: Player[];
   teams: Team[];
   tournamentName: string;
   currency?: import('../types').CurrencyType;
   busy?: boolean;
   onReverseSale?: (player: Player, status: 'AVAILABLE' | 'UNSOLD') => void;
+  onCorrectUnsold?: CorrectUnsoldPlayer;
   onBack: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('SOLD');
   const [teamId, setTeamId] = useState('');
   const [search, setSearch] = useState('');
+  const [sale, setSale] = useState<{ playerId: string; teamId: string; amount: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const updateUnsold = async (player: Player, status: 'AVAILABLE' | 'SOLD') => {
+    if (!onCorrectUnsold || busy || saving) return;
+    setSaving(true);
+    try {
+      await onCorrectUnsold(player, status, sale?.teamId, status === 'SOLD' ? Number(sale?.amount) : undefined);
+      setSale(null);
+      notify(status === 'SOLD' ? `${player.name} marked sold` : `${player.name} returned to the auction queue`);
+    } catch (error) {
+      notify((error as Error).message, 'warn');
+    } finally {
+      setSaving(false);
+    }
+  };
   const money = (amount: number) => formatAuctionPrice(amount, currency);
   const correctSale = async (player: Player, status: 'AVAILABLE' | 'UNSOLD') => {
     if (!onReverseSale || busy) return;
@@ -56,9 +74,33 @@ export function StageAuctionSummary({ players, teams, tournamentName, currency, 
       <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{visible.map(player => <article key={player.id} className="flex gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3"><img loading="lazy" decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} className="w-14 h-16 rounded-lg object-cover" /><div className="min-w-0"><h3 className="font-bold break-words">{player.name}</h3><p className="text-xs text-slate-400">{player.role?.replace(/_/g,' ')} · {player.status === 'AVAILABLE' || player.status === 'IN_AUCTION' ? 'Remaining' : player.status}</p>{player.status === 'SOLD' ? <p className="text-sm text-emerald-300 mt-1">{teams.find(t => t.id === player.soldToTeamId)?.shortCode || teams.find(t => t.id === player.soldToTeamId)?.name || 'Team unavailable'} · {money(player.soldPrice || 0)}</p> : <p className="text-xs text-slate-400 mt-1">Base: {money(player.basePrice)}</p>}
         {player.status === 'SOLD' && onReverseSale && (
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void correctSale(player, 'AVAILABLE')}>Make available</button>
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void correctSale(player, 'UNSOLD')}>Mark unsold</button>
+            <button type="button" className="btn btn-ghost" disabled={busy || saving} onClick={() => void correctSale(player, 'AVAILABLE')}>Make available</button>
+            <button type="button" className="btn btn-ghost" disabled={busy || saving} onClick={() => void correctSale(player, 'UNSOLD')}>Mark unsold</button>
           </div>
+        )}
+        {player.status === 'UNSOLD' && onCorrectUnsold && (
+          sale?.playerId === player.id ? (
+            <form className="mt-2 space-y-2" onSubmit={event => { event.preventDefault(); void updateUnsold(player, 'SOLD'); }}>
+              <label className="block text-xs">Winning team
+                <select className="field mt-1 w-full" required disabled={busy || saving} value={sale.teamId} onChange={event => setSale({ ...sale, teamId: event.target.value })}>
+                  <option value="">Select a team</option>
+                  {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs">Sold price
+                <input className="field mt-1 w-full" type="number" min={player.basePrice} step="any" required disabled={busy || saving} value={sale.amount} onChange={event => setSale({ ...sale, amount: event.target.value })} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className="btn btn-primary" disabled={busy || saving}>Confirm sale</button>
+                <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => setSale(null)}>Cancel</button>
+              </div>
+            </form>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className="btn btn-ghost" disabled={busy || saving} onClick={() => void updateUnsold(player, 'AVAILABLE')}>Make available</button>
+              <button type="button" className="btn btn-ghost" disabled={busy || saving || !teams.length} onClick={() => setSale({ playerId: player.id, teamId: '', amount: String(player.basePrice) })}>Mark sold</button>
+            </div>
+          )
         )}
       </div></article>)}</div>
     </section>
