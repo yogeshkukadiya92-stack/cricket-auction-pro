@@ -1,12 +1,13 @@
 import { patchAuctionPlayers, patchAuctionTeams } from './auctionPatches.js';
 import { mediaColumns, projectMedia, compactLiveState } from './recordMedia.js';
+import { queueSoldWhatsApp } from './soldWhatsApp.js';
 import { randomUUID } from 'node:crypto';
 import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { getBidBudget, withSlotReserve } from '../shared/auctionBudget.js';
 
 const deadline = (seconds) => Date.now() + Math.ceil(seconds * 1000);
 
-export function registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate = () => {} }) {
+export function registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate = () => {}, soldWhatsAppEnabled = false }) {
 const execute = async (tournamentId, command, userId) => {
 // Auction commands serialize on the tournament row, so two devices cannot
 // accept stale bids or deduct a winning team's purse more than once.
@@ -14,7 +15,7 @@ const execute = async (tournamentId, command, userId) => {
   try {
     await client.query('BEGIN');
     if (userId !== undefined && !await owns(tournamentId, userId, client)) throw Object.assign(new Error('Tournament not found'), { status: 404 });
-    const tournament = await client.query("SELECT data->'rules' AS rules, data->'defaultBasePrice' AS base_price FROM tournaments WHERE id=$1 FOR UPDATE", [tournamentId]);
+    const tournament = await client.query("SELECT data->>'name' AS name, data->'rules' AS rules, data->'defaultBasePrice' AS base_price FROM tournaments WHERE id=$1 FOR UPDATE", [tournamentId]);
     const live = await client.query('SELECT data FROM tournament_live_state WHERE tournament_id=$1', [tournamentId]);
     let state = compactLiveState(live.rows[0]?.data, tournamentId);
     if (!state.currentPlayerId) state = { ...state, currentPlayerId: '', currentBid: 0, leadingTeam: null, bidsHistory: [] };
@@ -131,6 +132,7 @@ const execute = async (tournamentId, command, userId) => {
       const { soldPrice, soldToTeamId, saleBonus, ...record } = player;
       const team = teams.find(t => t.id === soldToTeamId);
       if (!team || !Number.isFinite(team.remainingPurse) || !Number.isFinite(soldPrice) || soldPrice < 0) fail('Sale or purse details are missing');
+      if (soldWhatsAppEnabled) await client.query("UPDATE sold_whatsapp_outbox SET status='cancelled',payload=NULL WHERE tournament_id=$1 AND player_id=$2 AND status='pending'", [tournamentId, player.id]);
       const corrected = { ...record, status: body.newStatus };
       const refunded = { ...team, remainingPurse: team.remainingPurse + soldPrice - (saleBonus || 0) };
       await patchAuctionPlayers(client, tournamentId, [corrected]);
@@ -140,6 +142,7 @@ const execute = async (tournamentId, command, userId) => {
       if (state.lastEvent?.player?.id === player.id) delete state.lastEvent;
       if (!state.currentPlayerId && eligible(corrected)) state.currentPlayerId = corrected.id;
     } else if (body.action === 'RESET') {
+      if (soldWhatsAppEnabled) await client.query("UPDATE sold_whatsapp_outbox SET status='cancelled',payload=NULL WHERE tournament_id=$1 AND status='pending'", [tournamentId]);
       players = players.map(p => {
         const { soldPrice, soldToTeamId, originalBasePrice, originalCategory, saleBonus, ...rest } = p;
         return { ...rest, status: 'AVAILABLE', basePrice: originalBasePrice ?? p.basePrice, ...(originalCategory ? { category: originalCategory } : {}) };
@@ -175,6 +178,7 @@ const execute = async (tournamentId, command, userId) => {
         }
         state.deadlineAt = deadline(timerSeconds);
       } else if (body.action === 'SOLD' || body.action === 'UNSOLD') {
+        const eventId = randomUUID();
         if (body.action === 'SOLD') {
           const winner = teams.find(t => t.id === state.leadingTeam?.id);
           if (!winner || !state.currentBid || body.amount !== state.currentBid || body.teamId !== winner.id) fail('Winning bid changed; review it before marking sold');
@@ -187,6 +191,7 @@ const execute = async (tournamentId, command, userId) => {
           const updatedTeam = { ...winner, remainingPurse: winner.remainingPurse - (state.currentBid - saleBonus) };
           await client.query("UPDATE players SET data=(data - 'soldPrice' - 'soldToTeamId') || ($3::jsonb - 'photoUrl' - 'paymentScreenshotUrl' - 'customData') WHERE tournament_id=$1 AND id=$2", [tournamentId, player.id, sold]);
           await client.query("UPDATE teams SET data=data || ($3::jsonb - 'logo') WHERE tournament_id=$1 AND id=$2", [tournamentId, winner.id, updatedTeam]);
+          if (soldWhatsAppEnabled) await queueSoldWhatsApp(client, tournamentId, tournament.rows[0], sold, winner, eventId);
           players = players.map(p => p.id === sold.id ? sold : p);
           teams = teams.map(t => t.id === winner.id ? updatedTeam : t);
         } else {
@@ -194,7 +199,7 @@ const execute = async (tournamentId, command, userId) => {
           await client.query("UPDATE players SET data=(data - 'soldPrice' - 'soldToTeamId') || ($3::jsonb - 'photoUrl' - 'paymentScreenshotUrl' - 'customData') WHERE tournament_id=$1 AND id=$2", [tournamentId, player.id, unsold]);
           players = players.map(p => p.id === player.id ? unsold : p);
         }
-        const lastEvent = { id: randomUUID(), type: body.action, player, team: state.leadingTeam, price: state.currentBid, timestamp: Date.now() };
+        const lastEvent = { id: eventId, type: body.action, player, team: state.leadingTeam, price: state.currentBid, timestamp: Date.now() };
         const next = players.find(eligible);
         state = { currentPlayerId: next?.id || '', currentBid: 0, leadingTeam: null, bidsHistory: [], lastEvent };
       } else throw Object.assign(new Error('Unknown auction command'), { status: 400 });

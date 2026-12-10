@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import express from 'express';
+import { startSoldWhatsAppWorker } from '../server/soldWhatsApp.js';
 import { registerAuctionRoutes } from '../server/auctionRoutes.js';
 import { registerSnapshotRoutes } from '../server/snapshotRoutes.js';
 import { registerRegistrationRoutes } from '../server/registrationRoutes.js';
@@ -18,10 +19,12 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   await pool.query(`CREATE TABLE tournaments(id text PRIMARY KEY,organizer_id text,data jsonb NOT NULL);
     CREATE TABLE players(tournament_id text,id text,data jsonb NOT NULL,PRIMARY KEY(tournament_id,id));
     CREATE TABLE teams(tournament_id text,id text,data jsonb NOT NULL,PRIMARY KEY(tournament_id,id));
-    CREATE TABLE tournament_live_state(tournament_id text PRIMARY KEY,data jsonb NOT NULL);`);
+    CREATE TABLE tournament_live_state(tournament_id text PRIMARY KEY,data jsonb NOT NULL);
+    CREATE TABLE sold_whatsapp_outbox(event_id uuid PRIMARY KEY,tournament_id text,player_id text,payload jsonb,status text DEFAULT 'pending',
+      attempts integer DEFAULT 0, available_at timestamptz DEFAULT now(), claimed_at timestamptz);`);
   const image='data:image/png;base64,'+randomBytes(20000).toString('base64');
   await pool.query('INSERT INTO tournaments VALUES($1,$2,$3)',['t1','owner',{id:'t1',name:'Test League',logoUrl:image,gpayQrUrl:image,rules:{minPlayersPerTeam:2,maxPlayersPerTeam:15,minimumPlayerReserve:100}}]);
-  const teams=[{id:'a',tournamentId:'t1',name:'Team A',logo:image,totalPurse:100000,remainingPurse:100000},{id:'b',tournamentId:'t1',name:'Team B',logo:image,totalPurse:100000,remainingPurse:100000}];
+  const teams=[{id:'a',tournamentId:'t1',name:'Team A',logo:image,totalPurse:100000,remainingPurse:100000},{id:'b',tournamentId:'t1',name:'Team B',logo:image,totalPurse:100000,remainingPurse:100000,soldWhatsApp:{enabled:true,group:'https://chat.whatsapp.com/TestGroup',cricHeroes:'https://cricheroes.com/invite-team/test'}}];
   for(const team of teams)await pool.query('INSERT INTO teams VALUES($1,$2,$3)',['t1',team.id,team]);
   const players=Array.from({length:1000},(_,i)=>({id:`p${String(i).padStart(4,'0')}`,tournamentId:'t1',name:`Player ${i}`,mobile:`90000${String(i).padStart(5,'0')}`,status:'AVAILABLE',basePrice:100,photoUrl:image,paymentScreenshotUrl:image}));
   players[0].customData={uploaded:image,available:false};
@@ -29,7 +32,13 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   const owns=async(id,user,client=pool)=>!!(await client.query('SELECT id FROM tournaments WHERE id=$1 AND organizer_id=$2'+(client!==pool?' FOR UPDATE':''),[id,user])).rowCount;
   const requireUser=(req,res,next)=>{if(!req.headers['x-user'])return res.sendStatus(401);req.user={id:req.headers['x-user']};next();};
   const app=express();app.use(express.json());
-  for(const mount of [registerAuctionRoutes,registerSnapshotRoutes,registerRegistrationRoutes,registerRecordMedia]) mount(app,{pool,requireUser,owns});
+  const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, soldWhatsAppEnabled: true });
+  for(const mount of [registerSnapshotRoutes,registerRegistrationRoutes,registerRecordMedia]) mount(app,{pool,requireUser,owns});
+  const submissions = [];
+  app.post('/mock-whatsapp', (req, res) => {
+    submissions.push({ authorization: req.headers.authorization, message: req.body });
+    res.json({ messages: [{ id: 'test-message' }] });
+  });
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:error.message}));
   const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
   t.after(()=>{server.closeAllConnections();server.close();});
@@ -52,12 +61,44 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   assert.ok(concurrent.every(r=>[200,409].includes(r.status)));
   assert.equal((await command('SOLD',{teamId:'b',amount:1200})).status,200);
   assert.equal((await command('SOLD',{teamId:'b',amount:1200})).status,409);
+  const { rows: notifications } = await pool.query('SELECT status, payload FROM sold_whatsapp_outbox');
+  assert.deepEqual(notifications, [{
+    status: 'pending',
+    payload: { to: '919000000000', values: ['Player 0', 'Test League', 'Team B', '₹1,200', 'https://chat.whatsapp.com/TestGroup', 'https://cricheroes.com/invite-team/test'] },
+  }]);
   let stored=(await pool.query('SELECT data FROM players WHERE id=$1',['p0000'])).rows[0].data;
   assert.equal(stored.photoUrl,image);assert.equal(stored.paymentScreenshotUrl,image);assert.equal(stored.customData.uploaded,image);assert.equal(stored.status,'SOLD');
   assert.equal((await pool.query('SELECT data FROM teams WHERE id=$1',['b'])).rows[0].data.remainingPurse,98800);
   assert.equal((await command('UNSOLD',{playerId:'p0001'})).status,200);
   assert.equal((await command('ACCELERATE',{discountPercent:50})).status,200);
   assert.equal((await command('RESET')).status,200);
+  assert.deepEqual((await pool.query('SELECT status, payload FROM sold_whatsapp_outbox')).rows, [{ status: 'cancelled', payload: null }]);
+  assert.equal((await command('SELECT')).status, 200);
+  assert.equal((await command('BID', { teamId: 'b', amount: 300 })).status, 200);
+  await pool.query("UPDATE tournament_live_state SET data=jsonb_set(data,'{deadlineAt}','1')");
+  await Promise.all([expireLots(), expireLots()]);
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM sold_whatsapp_outbox WHERE status='pending'")).rows[0].count, 1);
+  const worker = startSoldWhatsAppWorker(pool, { url: base + '/mock-whatsapp', token: 'test-token', template: 'sold', language: 'en' });
+  try {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if ((await pool.query("SELECT 1 FROM sold_whatsapp_outbox WHERE status='accepted' AND payload IS NULL")).rowCount) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal((await pool.query("SELECT 1 FROM sold_whatsapp_outbox WHERE status='accepted' AND payload IS NULL")).rowCount, 1);
+    assert.deepEqual(submissions, [{
+      authorization: 'Bearer test-token',
+      message: {
+        messaging_product: 'whatsapp', to: '919000000000', type: 'template',
+        template: { name: 'sold', language: { code: 'en' }, components: [{
+          type: 'body', parameters: ['Player 0', 'Test League', 'Team B', '₹300', 'https://chat.whatsapp.com/TestGroup', 'https://cricheroes.com/invite-team/test'].map(text => ({ type: 'text', text })),
+        }] },
+      },
+    }]);
+  } finally {
+    clearInterval(worker);
+  }
+  assert.equal((await command('RESET')).status, 200);
   stored=(await pool.query('SELECT data FROM players WHERE id=$1',['p0000'])).rows[0].data;
   assert.equal(stored.photoUrl,image);assert.equal(stored.paymentScreenshotUrl,image);assert.equal(stored.customData.uploaded,image);assert.equal(stored.soldPrice,undefined);assert.equal(stored.status,'AVAILABLE');
   response=await get('/api/tournaments/t1/registrations?page=0');const page1=await response.json();const page2=await(await get('/api/tournaments/t1/registrations?page=1')).json();

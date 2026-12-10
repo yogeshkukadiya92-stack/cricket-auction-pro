@@ -1,3 +1,4 @@
+import { normalizeSaleInviteLink } from '../../shared/saleInviteLinks.js';
 import { ask, Empty, PageHead } from '../ui/kit';
 import { processUploadedImage } from '../utils/imageUtils';
 import { formatAuctionPrice } from '../utils/currency';
@@ -5,6 +6,47 @@ import React, { useState } from 'react';
 import { Team, Tournament } from '../types';
 import { Plus, Trash2, Shield, Users, Wallet, Trophy, Edit3, Check, Upload, Image as ImageIcon, X } from 'lucide-react';
 import { TeamLogo, isImageLogo } from './TeamLogo';
+
+const emptySoldWhatsApp = { enabled: false, group: '', cricHeroes: '' };
+
+function SoldWhatsAppFields({ value, onChange }: {
+  value: NonNullable<Team['soldWhatsApp']>;
+  onChange: (value: NonNullable<Team['soldWhatsApp']>) => void;
+}) {
+  return (
+    <fieldset className="space-y-3 border-t border-white/10 pt-4">
+      <legend className="text-sm font-bold text-slate-200">Sold player WhatsApp</legend>
+      <label className="flex items-start gap-2 text-sm text-slate-200">
+        <input type="checkbox" className="mt-1" checked={value.enabled}
+          onChange={e => onChange({ ...value, enabled: e.target.checked })} />
+        Send automatically after SOLD. I have permission to WhatsApp players about their auction result.
+      </label>
+      {value.enabled && (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-400">Uses the player's registered mobile number and the server's WhatsApp Business sender.</p>
+          <label className="block text-xs font-bold text-slate-300">
+            WhatsApp group invite
+            <input required value={value.group} placeholder="https://chat.whatsapp.com/…"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-obsidian-950 px-3.5 py-2 text-sm text-white"
+              onChange={e => {
+                e.currentTarget.setCustomValidity(normalizeSaleInviteLink(e.target.value, 'whatsapp') ? '' : 'Enter a WhatsApp group invite link.');
+                onChange({ ...value, group: e.target.value });
+              }} />
+          </label>
+          <label className="block text-xs font-bold text-slate-300">
+            CricHeroes invite
+            <input required value={value.cricHeroes} placeholder="https://cricheroes.com/invite-team/…"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-obsidian-950 px-3.5 py-2 text-sm text-white"
+              onChange={e => {
+                e.currentTarget.setCustomValidity(normalizeSaleInviteLink(e.target.value, 'cricheroes') ? '' : 'Enter a CricHeroes invite link.');
+                onChange({ ...value, cricHeroes: e.target.value });
+              }} />
+          </label>
+        </div>
+      )}
+    </fieldset>
+  );
+}
 
 interface TeamsManagerViewProps {
   teams: Team[];
@@ -44,6 +86,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
   const [colorHex, setColorHex] = useState('#3B82F6');
   const [ownerName, setOwnerName] = useState('');
   const [ownerMobile, setOwnerMobile] = useState('');
+  const [soldWhatsApp, setSoldWhatsApp] = useState(emptySoldWhatsApp);
   const [purse, setPurse] = useState(tournament.totalPursePerTeam || 1000000);
   const [rtm, setRtm] = useState(2);
 
@@ -54,6 +97,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
   const [editColorHex, setEditColorHex] = useState('#3B82F6');
   const [editOwnerName, setEditOwnerName] = useState('');
   const [editOwnerMobile, setEditOwnerMobile] = useState('');
+  const [editSoldWhatsApp, setEditSoldWhatsApp] = useState(emptySoldWhatsApp);
   const [editPurse, setEditPurse] = useState(1000000);
   const [editRtm, setEditRtm] = useState(2);
 
@@ -88,6 +132,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
     setEditColorHex(t.colorHex);
     setEditOwnerName(t.ownerName);
     setEditOwnerMobile(t.ownerMobile || '');
+    setEditSoldWhatsApp(t.soldWhatsApp || emptySoldWhatsApp);
     setEditPurse(t.totalPurse);
     setEditRtm(t.rtmCardsLeft);
   };
@@ -105,6 +150,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
       colorHex: editColorHex,
       ownerName: editOwnerName.trim() || 'Franchise Owner',
       ownerMobile: editOwnerMobile.trim(),
+      soldWhatsApp: editSoldWhatsApp,
       totalPurse: Number(editPurse),
       remainingPurse: Math.max(0, editingTeam.remainingPurse + purseDiff),
       rtmCardsLeft: Number(editRtm),
@@ -127,6 +173,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
       colorHex,
       ownerName: ownerName.trim(),
       ownerMobile: ownerMobile.trim(),
+      soldWhatsApp,
       totalPurse: Number(purse),
       remainingPurse: Number(purse),
       rtmCardsLeft: Number(rtm),
@@ -141,6 +188,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
     setLogo('🦁');
     setOwnerName('');
     setOwnerMobile('');
+    setSoldWhatsApp(emptySoldWhatsApp);
   };
 
   const handleSaveTourney = (e: React.FormEvent) => {
@@ -358,6 +406,8 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
                 </div>
               </div>
 
+              <SoldWhatsAppFields value={soldWhatsApp} onChange={setSoldWhatsApp} />
+
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10">
                 <button
                   type="button"
@@ -382,7 +432,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
       {/* Edit Existing Team Modal */}
       {editingTeam && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian-950/85 backdrop-blur-md p-4 overflow-y-auto">
-          <div className="relative max-w-lg w-full rounded-3xl p-6 bg-obsidian-900 border border-white/10 shadow-2xl">
+          <div className="relative max-w-lg w-full max-h-[90dvh] overflow-y-auto rounded-3xl p-6 bg-obsidian-900 border border-white/10 shadow-2xl">
             <h3 className="font-display text-4xl font-extrabold text-white mb-4">Edit team</h3>
 
             <form onSubmit={handleUpdateTeamSubmit} className="space-y-4">
@@ -532,6 +582,8 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
                   />
                 </div>
               </div>
+
+              <SoldWhatsAppFields value={editSoldWhatsApp} onChange={setEditSoldWhatsApp} />
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10">
                 <button

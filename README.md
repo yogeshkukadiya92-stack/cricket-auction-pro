@@ -107,3 +107,27 @@ Auction bids, SOLD/UNSOLD, undo, reset, and accelerated rounds commit on the ser
 Pending organizer changes are retained in this browser under the signed-in user's ID and retried after save failures. A save warning means the change has not reached PostgreSQL. Auction commands require an online server connection. Sign out after pending changes finish saving.
 
 Registration receipts are submitted for manual review; attaching a screenshot does not verify a payment with a payment provider. No payment gateway credentials are required for this manual UPI workflow. JSON backups include tournaments, teams, players, tournament rules, and live state; they exclude passwords and sessions. Restore merges records and must use the original organizer accounts for an administrator backup.
+
+### Automatic SOLD messages on WhatsApp
+
+In **Teams → Add Team** or **Teams → Edit Team**, enable **Sold player WhatsApp** and save that team's WhatsApp group and CricHeroes invite links. Enable it only when you have permission to contact the players. The recipient is the registered Indian mobile number.
+
+Configure these server environment variables in Coolify:
+
+- `WHATSAPP_PHONE_NUMBER_ID` — WhatsApp Business sender's phone number ID.
+- `WHATSAPP_ACCESS_TOKEN` — server-side token with WhatsApp messaging permission.
+- `WHATSAPP_GRAPH_API_VERSION` — supported Graph API version, including the leading `v`.
+- `WHATSAPP_SOLD_TEMPLATE` — approved template name.
+- `WHATSAPP_TEMPLATE_LANGUAGE` — the approved template's language code. Defaults to `en`.
+
+Create a Meta message template with positional body variables in this order and use its approved name and language:
+
+```
+Hi {{1}}, your auction result for {{2}} is confirmed.
+You were sold to {{3}} for {{4}}.
+Join your team WhatsApp group: {{5}}
+Join your team on CricHeroes: {{6}}
+See you on the field!
+```
+
+Once the sender is configured, newly confirmed sales queue messages from the server, including sales settled by the countdown. Existing SOLD players aren't backfilled. The `sold_whatsapp_outbox` table records submission outcomes. `accepted` means Meta accepted the request. Ambiguous submissions are marked `uncertain` and are not automatically resent to avoid duplicate notifications.

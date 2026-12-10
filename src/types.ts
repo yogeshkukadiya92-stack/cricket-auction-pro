@@ -86,6 +86,7 @@ export interface Team {
   colorHex: string;
   ownerName: string;
   ownerMobile?: string;
+  soldWhatsApp?: { enabled: boolean; group: string; cricHeroes: string };
   totalPurse: number;
   remainingPurse: number;
   rtmCardsLeft: number;

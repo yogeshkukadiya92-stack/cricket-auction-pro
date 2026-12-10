@@ -5,6 +5,7 @@ import compression from 'compression';
 import { sendConditionalJson } from './conditionalJson.js';
 import { mountStaticFrontend } from './staticFrontend.js';
 import { registerSnapshotRoutes } from './snapshotRoutes.js';
+import { getWhatsAppConfiguration, startSoldWhatsAppWorker } from './soldWhatsApp.js';
 import { registerAuctionRoutes } from './auctionRoutes.js';
 import { registerAuctionUpdates } from './auctionUpdates.js';
 import { hasRegisteredMobile, ALREADY_REGISTERED, registerRegistrationIdentityRoutes } from './registrationIdentity.js';
@@ -94,6 +95,12 @@ async function migrate() {
       tournament_id text PRIMARY KEY REFERENCES tournaments(id) ON DELETE CASCADE,
       data jsonb NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS sold_whatsapp_outbox (
+      event_id uuid PRIMARY KEY, tournament_id text NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+      player_id text NOT NULL, payload jsonb, status text NOT NULL DEFAULT 'pending',
+      attempts integer NOT NULL DEFAULT 0, available_at timestamptz NOT NULL DEFAULT now(), claimed_at timestamptz
+    );
+    CREATE INDEX IF NOT EXISTS sold_whatsapp_pending_idx ON sold_whatsapp_outbox(available_at) WHERE status='pending';
     UPDATE tournaments t SET data=jsonb_set(t.data,'{rules}',s.rules)
       FROM organizer_settings s WHERE s.organizer_id=t.organizer_id AND s.rules IS NOT NULL AND NOT (t.data ? 'rules');
   `);
@@ -323,7 +330,9 @@ app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
   res.json({ success: true, liveState: compactLiveState(result.rows[0]?.data, req.params.id) });
 });
 
-const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate });
+const whatsAppConfig = getWhatsAppConfiguration();
+const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate, soldWhatsAppEnabled: Boolean(whatsAppConfig) });
+if (whatsAppConfig) startSoldWhatsAppWorker(pool, whatsAppConfig);
 let expiringLots = false;
 setInterval(async () => {
   if (expiringLots) return;
