@@ -1,11 +1,34 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import App from './App'
+import { requestJson } from '../shared/requestJson.js'
+import { AppErrorBoundary } from './components/AppErrorBoundary'
+import { lazyWithRecovery } from './utils/lazyWithRecovery'
 import './index.css'
+
+const params = new URLSearchParams(window.location.search);
+const tournamentId = params.get('tournamentId');
+const playerPortal = ['player', 'user'].includes(params.get('portal') || '');
+const publicDirectory = params.get('mode') === 'registrations' && tournamentId && !playerPortal;
+const App = lazyWithRecovery(() => import('./App'));
+const Directory = lazyWithRecovery(() => import('./components/RegistrationSummaryView').then(module => ({
+  default: module.RegistrationSummaryPage,
+})));
+const initialRequest = publicDirectory
+  ? requestJson(`/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory`, { cache: 'no-store' }, 10000)
+  : undefined;
+// The directory handles this error once its code finishes loading.
+void initialRequest?.catch(() => {});
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <AppErrorBoundary>
+      <React.Suspense fallback={<div id="boot-splash" role="status" aria-label="Loading Auction Pro">
+        <div className="ring" aria-hidden="true" />
+        <div className="brand">Auction <span>Pro</span></div>
+      </div>}>
+        {publicDirectory ? <Directory initialRequest={initialRequest} /> : <App />}
+      </React.Suspense>
+    </AppErrorBoundary>
   </React.StrictMode>,
 );
 

@@ -19,7 +19,7 @@ export function registerPublicDirectoryRoutes(app, { pool }) {
   app.get(base, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const root = `/api/public/tournaments/${encodeURIComponent(req.params.id)}/players-directory`;
-    const result = await pool.query(`SELECT jsonb_build_object(${publicProjection(tournamentFields)}) AS data, ${publicImageProjection('logoUrl')}, (SELECT field->>'id' FROM jsonb_array_elements(coalesce(data->'customFields', '[]'::jsonb)) field WHERE field->>'label' ~* '^(gam|gaam|village|ગામ)' LIMIT 1) AS village_field_id FROM tournaments WHERE id=$1`, [req.params.id]);
+    const result = await pool.query(`SELECT jsonb_build_object(${publicProjection(tournamentFields)}) AS data, ${publicImageProjection('logoUrl')}, (SELECT field->>'id' FROM jsonb_array_elements(coalesce(data->'customFields', '[]'::jsonb)) field WHERE field->>'label' ~* '(\\m(gam|gaam|village)\\M|ગામ)' LIMIT 1) AS village_field_id FROM tournaments WHERE id=$1`, [req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Tournament not found' });
     const page = Math.max(0, Math.min(10000, Number.parseInt(req.query.page, 10) || 0));
     const pageSize = 48;

@@ -1,8 +1,8 @@
 import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
-import { notify } from '../ui/kit';
+import { FeedbackHost, notify } from '../ui/kit';
 import { TeamLogo } from './TeamLogo';
 import { createJsonPoller } from '../../shared/requestJson.js';
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Trophy,
   Users,
@@ -70,12 +70,22 @@ interface PublicTournamentInfo {
 interface RegistrationSummaryViewProps {
   fallbackTournaments?: Tournament[];
   fallbackPlayers?: Player[];
+  initialRequest?: ReturnType<ReturnType<typeof createJsonPoller>>;
+}
+
+const emptyTournaments: Tournament[] = [];
+const emptyPlayers: Player[] = [];
+
+export function RegistrationSummaryPage({ initialRequest }: Pick<RegistrationSummaryViewProps, 'initialRequest'>) {
+  return <><FeedbackHost /><RegistrationSummaryView initialRequest={initialRequest} /></>;
 }
 
 export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = ({
-  fallbackTournaments = [],
-  fallbackPlayers = [],
+  fallbackTournaments = emptyTournaments,
+  fallbackPlayers = emptyPlayers,
+  initialRequest,
 }) => {
+  const startupRequest = useRef(initialRequest);
   const [tournament, setTournament] = useState<PublicTournamentInfo | null>(null);
   const [players, setPlayers] = useState<PublicPlayerInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,7 +94,16 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [pageInfo, setPageInfo] = useState<{ hasMore: boolean; matched: number; stats: any } | null>(null);
-  useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(0); }, 250); return () => clearTimeout(timer); }, [search]);
+  const [loadedPage, setLoadedPage] = useState(-1);
+  useEffect(() => {
+    const nextQuery = search.trim();
+    if (nextQuery === query) return;
+    const timer = setTimeout(() => {
+      setQuery(nextQuery);
+      setPage(0);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, query]);
   const [selectedRole, setSelectedRole] = useState<string>('ALL');
   useEffect(() => setPage(0), [selectedRole]);
   const [selectedPlayer, setSelectedPlayer] = useState<PublicPlayerInfo | null>(null);
@@ -127,13 +146,17 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
       const requestController = controller;
       const timeout = window.setTimeout(() => requestController.abort(), 20000);
       try {
-        const data = await poll(`/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory?${new URLSearchParams({ page: String(page), q: query, role: selectedRole === 'ALL' ? '' : selectedRole })}`, { cache: 'no-store', signal: requestController.signal });
+        const prefetched = page === 0 && !query && selectedRole === 'ALL' && retryKey === 0
+          ? startupRequest.current
+          : undefined;
+        const data = await (prefetched ?? poll(`/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory?${new URLSearchParams({ page: String(page), q: query, role: selectedRole === 'ALL' ? '' : selectedRole })}`, { cache: 'no-store', signal: requestController.signal }));
         if (!data) return;
         if (!data.success || !data.tournament || !Array.isArray(data.players)) throw new Error('Invalid directory response. Please retry.');
         if (isMounted) {
           setTournament(data.tournament);
           setPlayers(data.players);
           setPageInfo({ hasMore: data.hasMore, matched: data.matched, stats: data.stats });
+          setLoadedPage(page);
           setError('');
         }
       } catch (err) {
@@ -143,7 +166,10 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
       } finally {
         window.clearTimeout(timeout);
         inFlight = false;
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          startupRequest.current = undefined;
+          setLoading(false);
+        }
       }
     };
     void fetchPublicData();
@@ -447,7 +473,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
         )}
 
         {/* Players Grid */}
-        {tournamentId && pageInfo && <nav aria-label="Player directory pages" className="flex justify-center items-center gap-5 my-4 text-sm"><button disabled={page === 0} onClick={() => setPage(p => p - 1)} className="underline disabled:opacity-40">Previous</button><span>Page {page + 1} · {pageInfo.matched} matching players</span><button disabled={!pageInfo.hasMore} onClick={() => setPage(p => p + 1)} className="underline disabled:opacity-40">Next</button></nav>}
+        {tournamentId && pageInfo && <nav id="player-directory-pages" tabIndex={-1} aria-label="Player directory pages" className="flex justify-center items-center gap-5 my-4 text-sm"><button disabled={page === 0 || loadedPage !== page} onClick={() => setPage(p => p - 1)} className="underline disabled:opacity-40">Previous</button><span>Page {page + 1} · {pageInfo.matched} matching players</span><button disabled={!pageInfo.hasMore || loadedPage !== page} onClick={() => setPage(p => p + 1)} className="underline disabled:opacity-40">Next</button></nav>}
         {!loading && !error && filteredPlayers.length === 0 && (
           <div className="p-16 text-center space-y-4 rounded-3xl bg-white/[0.02] border border-white/5">
             <div className="w-16 h-16 rounded-2xl bg-white/5 mx-auto grid place-items-center text-3xl">🏏</div>
@@ -586,6 +612,22 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
           </div>
         )}
 
+        {tournamentId && pageInfo?.hasMore && filteredPlayers.length > 0 && (
+          <div className="flex justify-center my-5">
+            <button
+              type="button"
+              disabled={loadedPage !== page}
+              onClick={() => {
+                setPage(p => p + 1);
+                document.getElementById('player-directory-pages')?.focus();
+              }}
+              className="btn btn-ghost px-6"
+            >
+              Show More
+            </button>
+          </div>
+        )}
+
         {/* Bottom CTA for unregistered players */}
         {tournament?.registrationOpen !== false && tournament?.id && (
           <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-amber-500/10 via-gold-500/5 to-cyan-500/10 border border-gold-500/20 text-center space-y-3">
@@ -619,6 +661,12 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                     {(selectedPlayer.village || selectedPlayer.city) ? `${selectedPlayer.village || selectedPlayer.city} • ` : ''}
                     {getRoleBadge(selectedPlayer.role).label}
                   </p>
+                  {selectedPlayer.mobile && (
+                    <a href={`tel:${selectedPlayer.mobile}`} className="mt-1 flex w-fit items-center gap-1.5 text-xs text-slate-300 hover:text-gold-300">
+                      <Phone aria-hidden="true" className="w-3.5 h-3.5" />
+                      {selectedPlayer.mobile}
+                    </a>
+                  )}
                 </div>
               </div>
               <button
