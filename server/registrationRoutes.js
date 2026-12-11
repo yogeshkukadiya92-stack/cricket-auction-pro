@@ -1,3 +1,4 @@
+import { playerNumberQuery } from '../shared/playerNumber.js';
 import { sendConditionalJson } from './conditionalJson.js';
 import { mediaColumns, projectMedia } from './recordMedia.js';
 
@@ -12,10 +13,11 @@ export function registerRegistrationRoutes(app, { pool, requireUser, owns }) {
     const pageSize = 25;
     const search = String(req.query.q || '').trim().slice(0, 100);
     const pattern = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : '';
-    const matches = "($2::text='' OR data->>'name' ILIKE $2 OR data->>'mobile' ILIKE $2 OR data->>'email' ILIKE $2 OR data->>'city' ILIKE $2)";
+    const lot = playerNumberQuery(search);
+    const matches = "($2::text='' OR data->>'lotOrder'=$3 OR data->>'name' ILIKE $2 OR data->>'mobile' ILIKE $2 OR data->>'email' ILIKE $2 OR data->>'city' ILIKE $2)";
     const [counts, rows] = await Promise.all([
-      pool.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE ${matches})::int AS matched FROM players WHERE tournament_id=$1`, [req.params.id, pattern]),
-      pool.query(`SELECT ${mediaColumns('players')} FROM players WHERE tournament_id=$1 AND ${matches} ORDER BY data->>'registeredAt' DESC NULLS LAST, id LIMIT $3 OFFSET $4`, [req.params.id, pattern, pageSize, page * pageSize]),
+      pool.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE ${matches})::int AS matched FROM players WHERE tournament_id=$1`, [req.params.id, pattern, lot]),
+      pool.query(`SELECT ${mediaColumns('players')} FROM players WHERE tournament_id=$1 AND ${matches} ORDER BY data->>'registeredAt' DESC NULLS LAST, id LIMIT $4 OFFSET $5`, [req.params.id, pattern, lot, pageSize, page * pageSize]),
     ]);
     const tournament = result.rows[0].data;
     const { total, matched } = counts.rows[0];

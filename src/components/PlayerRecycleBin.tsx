@@ -1,3 +1,4 @@
+import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
 import React, { useEffect, useState } from 'react';
 import { Trash2, RotateCcw, ChevronDown } from 'lucide-react';
 
@@ -40,7 +41,7 @@ export function PlayerRecycleBin({ tournamentId, playerCount, onRestore }: {
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(''); }
   };
-  const visible = players.filter(p => p.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const visible = players.filter(p => p.name.toLowerCase().includes(search.trim().toLowerCase()) || matchesPlayerNumber(p, search));
   return <section className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
     <button type="button" aria-expanded={open} aria-controls="player-recycle-bin" onClick={() => setOpen(!open)} className="w-full flex items-center gap-3 p-4 text-left font-bold text-amber-300">
       <Trash2 className="w-5 h-5" /><span className="flex-1">Recycle Bin{players.length ? ` (${players.length})` : ''}</span><ChevronDown className={`w-4 h-4 ${open ? 'rotate-180' : ''}`} />
@@ -50,11 +51,11 @@ export function PlayerRecycleBin({ tournamentId, playerCount, onRestore }: {
       {message && <p role="status" className="text-sm text-emerald-300">{message}</p>}
       {error && <div role="alert" className="text-sm text-red-300">{error} <button className="underline ml-2" onClick={() => setRetry(n => n + 1)}>Retry</button></div>}
       {loading ? <p role="status" className="text-sm text-slate-400">Loading removed players…</p> : <>
-        {players.length > 0 && <input aria-label="Search Recycle Bin" placeholder="Search removed players…" value={search} onChange={e => setSearch(e.target.value)} className="w-full p-3 rounded-xl bg-slate-900 text-white" />}
+        {players.length > 0 && <input aria-label="Search Recycle Bin" placeholder="Name or player #" value={search} onChange={e => setSearch(e.target.value)} className="w-full p-3 rounded-xl bg-slate-900 text-white" />}
         {!error && players.length === 0 && <p className="text-sm text-slate-400">Recycle Bin is empty.</p>}
         {players.length > 0 && visible.length === 0 && <p className="text-sm text-slate-400">No matching removed players.</p>}
         <div className="space-y-2 max-h-96 overflow-y-auto">{visible.map(player => <div key={player.id} className="flex items-center gap-3 rounded-xl bg-slate-900 p-3">
-          <div className="flex-1 min-w-0"><p className="font-bold text-white break-words">{player.name}</p><p className="text-xs text-slate-400">{player.role?.replace(/_/g, ' ')}{player.deletedAt ? ` • Removed ${new Date(player.deletedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}</p></div>
+          <div className="flex-1 min-w-0"><p className="font-bold text-white break-words">{playerDisplayName(player)}</p><p className="text-xs text-slate-400">{player.role?.replace(/_/g, ' ')}{player.deletedAt ? ` • Removed ${new Date(player.deletedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}</p></div>
           <button type="button" disabled={!!busy} onClick={() => void restore(player)} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-500 text-slate-950 text-sm font-bold disabled:opacity-50"><RotateCcw className="w-4 h-4" />{busy === player.id ? 'Restoring…' : 'Restore'}</button>
         </div>)}</div>
       </>}

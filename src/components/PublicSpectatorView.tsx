@@ -1,3 +1,4 @@
+import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
 import { Tile } from '../ui/kit';
 import { formatAuctionPrice } from '../utils/currency';
 import React, { useState, useEffect, useRef } from 'react';
@@ -74,7 +75,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
     if (detailFilter === 'Unsold') return p.status === 'UNSOLD';
     if (detailFilter === 'Pending Auction') return (!p.approvalStatus || p.approvalStatus === 'APPROVED') && (p.status === 'AVAILABLE' || p.status === 'IN_AUCTION');
     return true;
-  }).filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
+  }).filter(p => p.name.toLowerCase().includes(search.trim().toLowerCase()) || matchesPlayerNumber(p, search));
 
   // Calculate Top Buys
   const topBuys = [...soldPlayers]
@@ -162,7 +163,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
                     <Flame className="w-3 h-3" />
                     On the block
                   </div>
-                  <h2 className="font-display text-4xl font-extrabold leading-tight text-white break-words">{currentPlayer.name}</h2>
+                  <h2 className="font-display text-4xl font-extrabold leading-tight text-white break-words">{playerDisplayName(currentPlayer)}</h2>
                   <p className="text-xs text-slate-300 mt-0.5 capitalize">
                     {currentPlayer.role.replace(/_/g, ' ').toLowerCase()}{currentPlayer.city ? ` · ${currentPlayer.city}` : ''}
                   </p>
@@ -212,7 +213,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
           {players.some(p => p.battingScore) ? <div className="overflow-x-auto"><table className="mt-3 w-full text-right text-sm">
             <thead><tr><th className="text-left">Player</th><th>Matches</th><th>Runs</th><th>Avg</th><th>SR</th></tr></thead>
             <tbody>{players.filter(p => p.battingScore).sort((a,b) => b.battingScore!.runs - a.battingScore!.runs).map(p =>
-              <tr key={p.id} className="border-t border-white/10"><th className="py-2 text-left">{p.name}</th><td>{p.battingScore!.matches}</td><td>{p.battingScore!.runs}</td><td>{p.battingScore!.average ?? '—'}</td><td>{p.battingScore!.strikeRate ?? '—'}</td></tr>
+              <tr key={p.id} className="border-t border-white/10"><th className="py-2 text-left">{playerDisplayName(p)}</th><td>{p.battingScore!.matches}</td><td>{p.battingScore!.runs}</td><td>{p.battingScore!.average ?? '—'}</td><td>{p.battingScore!.strikeRate ?? '—'}</td></tr>
             )}</tbody>
           </table></div> : <p className="mt-2 text-sm text-slate-400">No tournament scores yet.</p>}
         </details>
@@ -223,14 +224,14 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
               <h2 className="font-bold text-white">{detailFilter} · {detailPlayers.length} Players</h2>
               <button onClick={() => setDetailFilter(null)} className="text-sm text-slate-300 p-2">Close ✕</button>
             </div>
-            <input aria-label="Search players" placeholder="Search player name…" value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 mb-4 text-white" />
+            <input aria-label="Search players" placeholder="Name or player #" value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 mb-4 text-white" />
             {detailPlayers.length === 0 ? <p role="status" className="text-slate-400 py-6 text-center">No players found in this category.</p> : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {detailPlayers.map(player => (
                   <div key={player.id} className="flex gap-3 p-3 bg-slate-950 rounded-xl border border-slate-800">
                     <img loading="lazy" decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} className="w-16 h-20 rounded-lg object-cover shrink-0" />
                     <div className="min-w-0 text-sm">
-                      <h3 className="font-bold text-white break-words">{player.name}</h3>
+                      <h3 className="font-bold text-white break-words">{playerDisplayName(player)}</h3>
                       <p className="text-xs text-slate-400 capitalize">{player.role.replace(/_/g, ' ').toLowerCase()}</p>
                       <p className="text-xs text-cyan-300 mt-1">{player.approvalStatus && player.approvalStatus !== 'APPROVED' ? player.approvalStatus : player.status}</p>
                       <p className="text-gold-300 mt-1">{player.status === 'SOLD' ? `Sold: ${formatPrice(player.soldPrice)}` : `Base: ${formatPrice(player.basePrice)}`}</p>
@@ -343,7 +344,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
                         </div>
                         <div className="truncate flex-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-white truncate">{p.name}</span>
+                            <span className="text-xs font-bold text-white truncate">{playerDisplayName(p)}</span>
                             <span className="caption text-[11px] font-black text-gold-400 font-mono">#{idx + 1}</span>
                           </div>
                           <p className="caption text-[11px] font-mono text-emerald-400 font-bold">{formatPrice(p.soldPrice)}</p>
@@ -394,7 +395,7 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
                           <img loading="lazy" decoding="async" src={player.photoUrl || "/player-placeholder.svg"} alt={player.name} className="w-full h-full object-cover" />
                         </div>
                         <div className="truncate">
-                          <h4 className="text-xs font-bold text-white truncate">{player.name}</h4>
+                          <h4 className="text-xs font-bold text-white truncate">{playerDisplayName(player)}</h4>
                           <span className="caption text-[11px] text-slate-400 font-semibold">{player.role}</span>
                         </div>
                       </div>

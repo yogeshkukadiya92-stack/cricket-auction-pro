@@ -27,8 +27,8 @@ test('anonymous directory loads metadata separately from photos and keeps photos
     assert.ok(sql.includes("'mobile', data->'mobile'"), 'Shared player list includes mobile numbers');
     assert.ok(sql.includes("coalesce(data->>'approvalStatus'"));
     assert.ok(sql.includes("DESC NULLS LAST, id"));
-    assert.equal(params[5], 'village-field');
-    assert.ok(sql.includes("'village', coalesce(nullif(btrim(data->'customData'->>$6::text), ''), data->>'city')"));
+    assert.equal(params[6], 'village-field');
+    assert.ok(sql.includes("'village', coalesce(nullif(btrim(data->'customData'->>$7::text), ''), data->>'city')"));
     return { rows: [{ data: { id: 'p1', name: 'Ravi', mobile: '9876543210', village: 'Babra', role: 'BATSMAN' }, uploaded_image: true }] };
   } } });
   const server = app.listen(0, '127.0.0.1');

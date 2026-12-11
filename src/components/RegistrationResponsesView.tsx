@@ -1,3 +1,4 @@
+import { playerDisplayName } from '../../shared/playerNumber.js';
 import { createJsonPoller } from '../../shared/requestJson.js';
 import React, { useEffect, useState } from 'react';
 import { CustomFormField, Player } from '../types';
@@ -49,11 +50,11 @@ export function RegistrationResponsesView({ tournamentId, embedded = false }: { 
       {!data && !error && <p role="status">Loading responses…</p>}
       {data && <>
         <section className="p-5 rounded-2xl bg-slate-900 border border-slate-800"><p className="text-sm text-slate-400">Total responses</p><p aria-live="polite" className="text-4xl font-black text-amber-400 mt-1">{data.total}</p><p className="text-xs text-slate-500 mt-2">Updates automatically every 10 seconds</p></section>
-        <label className="block"><span className="text-sm text-slate-300">Search responses</span><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, mobile, email or city" className="mt-2 w-full rounded-xl bg-slate-900 border border-slate-700 p-3 text-white" /></label>
+        <label className="block"><span className="text-sm text-slate-300">Search responses</span><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, player #, mobile, email or city" className="mt-2 w-full rounded-xl bg-slate-900 border border-slate-700 p-3 text-white" /></label>
         <nav aria-label="Response pages" className="flex gap-4 items-center"><button disabled={page === 0} onClick={() => setPage(p => p - 1)} className="disabled:opacity-40 underline">Previous</button><span>Page {page + 1} · {data.matched} matching responses</span><button disabled={!data.hasMore} onClick={() => setPage(p => p + 1)} className="disabled:opacity-40 underline">Next</button></nav>
         {players.length === 0 && <p className="py-8 text-center text-slate-400">{data.players.length ? 'No matching responses.' : 'No registrations yet.'}</p>}
         <div className="space-y-3">{players.map(player => <details key={player.id} className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
-          <summary className="cursor-pointer p-4"><span className="font-bold break-words">{player.name}</span><span className="block text-xs text-slate-400 mt-1">{player.role?.replace(/_/g, ' ')} • {player.approvalStatus || 'APPROVED'} • {player.registeredAt ? new Date(player.registeredAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Submission date unavailable'} • View full response</span></summary>
+          <summary className="cursor-pointer p-4"><span className="font-bold break-words">{playerDisplayName(player)}</span><span className="block text-xs text-slate-400 mt-1">{player.role?.replace(/_/g, ' ')} • {player.approvalStatus || 'APPROVED'} • {player.registeredAt ? new Date(player.registeredAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Submission date unavailable'} • View full response</span></summary>
           <div className="p-4 border-t border-slate-800 space-y-5">
             <img decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} loading="lazy" className="w-32 h-40 object-cover rounded-xl" />
             <dl className="grid sm:grid-cols-2 gap-4">

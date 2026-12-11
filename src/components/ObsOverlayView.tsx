@@ -1,3 +1,4 @@
+import { playerDisplayName } from '../../shared/playerNumber.js';
 import { formatAuctionPrice } from '../utils/currency';
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
@@ -81,12 +82,12 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
             <div className="flex items-center gap-4">
               <img
                 src={displayPlayer.photoUrl || "/player-placeholder.svg"}
-                alt={displayPlayer.name}
+                alt={playerDisplayName(displayPlayer)}
                 className="w-20 h-20 rounded-2xl object-cover border-2 border-white/20 shadow-lg"
               />
               <div>
                 <h3 className="text-2xl font-black text-white font-display tracking-tight">
-                  {displayPlayer.name}
+                  {playerDisplayName(displayPlayer)}
                 </h3>
                 <p className="text-xs text-gold-400 font-semibold mt-0.5">
                   {displayPlayer.battingStyle}
@@ -140,7 +141,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
             <span className="text-xs font-black bg-black/40 px-4 py-1 rounded-full">
               OFFICIALLY SOLD!
             </span>
-            <h2 className="text-3xl font-black font-display mt-2">{lastSoldInfo.player.name}</h2>
+            <h2 className="text-3xl font-black font-display mt-2">{playerDisplayName(lastSoldInfo.player)}</h2>
             <div className="text-xl font-bold mt-2 flex items-center justify-center gap-2 flex-wrap">
               <span>BOUGHT BY</span>
               <div className="w-8 h-8 rounded-lg bg-black/30 border border-white/20 p-1 inline-flex items-center justify-center">

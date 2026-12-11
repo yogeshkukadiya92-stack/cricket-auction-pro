@@ -1,3 +1,4 @@
+import { playerDisplayName } from '../../shared/playerNumber.js';
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Check, Copy, ListChecks, Maximize2, Timer } from 'lucide-react';
@@ -122,7 +123,7 @@ export const StageView: React.FC<StageViewProps> = ({
           <div className="relative flex-1 p-4 sm:p-6 flex flex-col justify-start min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>
             <div className="mb-4 border-b border-white/10 pb-4">
               <h1 className="font-display text-[clamp(2.25rem,4.2vw,5.5rem)] font-black leading-[1.05] text-white [overflow-wrap:anywhere]">
-                {displayPlayer.name}
+                {playerDisplayName(displayPlayer)}
               </h1>
               <p className="mt-2 font-display text-[clamp(1.5rem,2.4vw,3rem)] font-extrabold leading-tight text-gold-400">
                 {stageRoleLabels[displayPlayer.role]}
@@ -152,7 +153,7 @@ export const StageView: React.FC<StageViewProps> = ({
       {isSold && lastSoldInfo && <div className="fixed inset-0 z-50 grid place-items-center p-6 text-center backdrop-blur-sm" style={{ backgroundColor: `${lastSoldInfo.team.colorHex}E6` }}>
         <div>
           <p className="cap-stamp inline-block rounded-2xl border-[6px] border-white px-8 py-2 font-display text-[clamp(2.75rem,7vw,6.5rem)] font-black uppercase leading-tight text-white">Sold</p>
-          <h2 className="mt-6 font-display text-[clamp(1.75rem,3.5vw,3.5rem)] font-extrabold leading-tight text-white">{lastSoldInfo.player.name}</h2>
+          <h2 className="mt-6 font-display text-[clamp(1.75rem,3.5vw,3.5rem)] font-extrabold leading-tight text-white">{playerDisplayName(lastSoldInfo.player)}</h2>
           <div className="mt-4 flex items-center justify-center gap-3">
             <TeamLogo logo={lastSoldInfo.team.logo} name={lastSoldInfo.team.name} className="w-14 h-14 text-4xl" />
             <span className="font-display text-4xl font-extrabold text-white">{lastSoldInfo.team.name}</span>

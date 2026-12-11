@@ -1,3 +1,4 @@
+import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, Gavel, Keyboard, ListOrdered, Search, Shield, Shuffle, Sparkles, Undo2, Users, X, Zap } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
@@ -153,7 +154,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         </div>
       </div>
 
-      {isSold && lastSoldInfo && <div role="status" className="cap-rise rounded-2xl bg-emerald-500 px-4 py-3 text-black font-extrabold flex items-center gap-2"><Check className="w-5 h-5" />{lastSoldInfo.player.name} sold to {lastSoldInfo.team.name} for {price(lastSoldInfo.price)}</div>}
+      {isSold && lastSoldInfo && <div role="status" className="cap-rise rounded-2xl bg-emerald-500 px-4 py-3 text-black font-extrabold flex items-center gap-2"><Check className="w-5 h-5" />{playerDisplayName(lastSoldInfo.player)} sold to {lastSoldInfo.team.name} for {price(lastSoldInfo.price)}</div>}
 
       {!allPlayers.length ? <Empty icon={Users} title="Add players to start" actions={
         <button className="btn btn-primary" onClick={onOpenPlayers}>Add players</button>
@@ -164,7 +165,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
             <img src={currentPlayer.photoUrl || '/player-placeholder.svg'} alt="" className="w-24 h-28 sm:w-32 sm:h-40 shrink-0 rounded-xl object-cover bg-obsidian-950" />
             <div className="min-w-0 flex-1">
               <p className="text-xs font-extrabold text-gold-400">Lot {currentPlayer.lotOrder || '–'}{currentPlayer.category === 'MARQUEE' ? ' · Marquee' : currentPlayer.category === 'ACCELERATED' ? ' · Unsold round' : ''}</p>
-              <h1 className="font-display text-4xl sm:text-5xl font-extrabold leading-tight text-white break-words">{currentPlayer.name}</h1>
+              <h1 className="font-display text-4xl sm:text-5xl font-extrabold leading-tight text-white break-words">{playerDisplayName(currentPlayer)}</h1>
               <p className="mt-1 text-sm font-semibold text-slate-300">{roleName[currentPlayer.role] || currentPlayer.role}{currentPlayer.city ? ` · ${currentPlayer.city}` : ''}</p>
               <dl className="mt-2 flex gap-4 text-sm">
                 <div><dt className="caption text-[11px] text-slate-400">Runs</dt><dd className="font-bold text-white">{currentPlayer.stats?.runs ?? 0}</dd></div>
@@ -236,7 +237,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         <summary className="cursor-pointer font-bold">Correct a sold player</summary>
         <label className="block mt-3">Sold player<select className="field mt-1" value={selectedSale?.id || ''} onChange={e => setSaleId(e.target.value)}>
           <option value="">Select player</option>
-          {soldPlayers.map(p => <option key={p.id} value={p.id}>{p.name} · {allTeams.find(t => t.id === p.soldToTeamId)?.name} · {price(p.soldPrice || 0)}</option>)}
+          {soldPlayers.map(p => <option key={p.id} value={p.id}>{playerDisplayName(p)} · {allTeams.find(t => t.id === p.soldToTeamId)?.name} · {price(p.soldPrice || 0)}</option>)}
         </select></label>
         <div className="mt-3 flex flex-wrap gap-2">
           <button disabled={!selectedSale || busy} className="btn btn-ghost" onClick={() => void correctSale('AVAILABLE')}>Make available now</button>
@@ -279,7 +280,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
 function PlayerQueue({ players, current, price, onClose, onPick, onRandom }: { players: Player[]; current: Player | null; price: (value: number) => string; onClose: () => void; onPick: (player: Player) => void; onRandom: () => void }) {
   const [query, setQuery] = useState('');
-  const shown = players.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = players.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()) || matchesPlayerNumber(p, query));
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -293,15 +294,14 @@ function PlayerQueue({ players, current, price, onClose, onPick, onRandom }: { p
           <button onClick={onClose} aria-label="Close" className="btn-icon"><X className="w-5 h-5" /></button>
         </div>
         <div className="flex gap-2">
-          <label className="relative flex-1"><span className="sr-only">Search player</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" /><input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="field pl-9" /></label>
+          <label className="relative flex-1"><span className="sr-only">Search player</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" /><input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or player #" className="field pl-9" /></label>
           <button onClick={onRandom} className="btn btn-ghost min-h-11"><Shuffle className="w-4 h-4" />Random</button>
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-2">
         {shown.map((player) => <button key={player.id} onClick={() => onPick(player)} className={`w-full flex items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5 ${current?.id === player.id ? 'bg-white/5' : ''}`}>
-          <span className="w-8 text-center text-xs font-bold text-slate-500">{player.lotOrder}</span>
           <img loading="lazy" src={player.photoUrl || '/player-placeholder.svg'} alt="" className="w-10 h-10 rounded-lg object-cover bg-obsidian-950" />
-          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-white truncate">{player.name}</span><span className="block text-xs text-slate-400 truncate">{roleName[player.role] || player.role} · {price(player.basePrice)}</span></span>
+          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-white truncate">{playerDisplayName(player)}</span><span className="block text-xs text-slate-400 truncate">{roleName[player.role] || player.role} · {price(player.basePrice)}</span></span>
           {current?.id === player.id && <Check className="w-4 h-4 text-gold-400" />}
         </button>)}
         {!shown.length && <p className="p-8 text-center text-sm text-slate-400">No match</p>}

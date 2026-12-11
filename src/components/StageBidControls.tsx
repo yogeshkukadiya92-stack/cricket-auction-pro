@@ -1,3 +1,4 @@
+import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
 import React, { useState } from 'react';
 import { Ban, ChevronDown, ChevronUp, Gavel, Search, SkipForward, Undo2 } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
@@ -19,7 +20,7 @@ export function StageBidControls({ teams, players, playerBonuses, rules, current
     player.tournamentId === tournamentId &&
     (!player.approvalStatus || player.approvalStatus === 'APPROVED') &&
     (player.status === 'AVAILABLE' || player.status === 'IN_AUCTION') &&
-    (player.name.toLocaleLowerCase().includes(search) || String(player.lotOrder).includes(search))
+    (player.name.toLocaleLowerCase().includes(search) || matchesPlayerNumber(player, search))
   ).sort((a, b) => a.lotOrder - b.lotOrder) : [];
   const price = (value: number) => formatAuctionPrice(value, rules.currency);
   const nextBid = currentBid > 0 ? Math.max(currentPlayer?.basePrice || 0, currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000)) : currentPlayer?.basePrice || 0;
@@ -46,7 +47,7 @@ export function StageBidControls({ teams, players, playerBonuses, rules, current
             onSelectPlayer(player);
             setQuery('');
           }} className="w-full flex items-center justify-between gap-3 p-3 text-left enabled:hover:bg-white/5 disabled:opacity-40">
-            <span className="min-w-0"><span className="block font-bold text-white break-words">{player.name}</span><span className="block text-xs text-slate-400">Lot {player.lotOrder} · {price(player.basePrice)}</span></span>
+            <span className="min-w-0"><span className="block font-bold text-white break-words">{playerDisplayName(player)}</span><span className="block text-xs text-slate-400">{price(player.basePrice)}</span></span>
             <span className="shrink-0 text-sm font-bold text-gold-400">{currentPlayer?.id === player.id ? 'Live now' : 'Bring to auction'}</span>
           </button>)}
           {!matches.length && <p role="status" className="p-3 text-sm text-slate-400">No eligible players found in this tournament.</p>}

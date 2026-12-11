@@ -6,6 +6,7 @@ import express from 'express';
 import { startSoldWhatsAppWorker } from '../server/soldWhatsApp.js';
 import { registerAuctionRoutes } from '../server/auctionRoutes.js';
 import { registerSnapshotRoutes } from '../server/snapshotRoutes.js';
+import { registerPublicDirectoryRoutes } from '../server/publicDirectoryRoutes.js';
 import { registerRegistrationRoutes } from '../server/registrationRoutes.js';
 import { registerRecordMedia, mediaColumns, projectMedia, restoreMedia } from '../server/recordMedia.js';
 
@@ -26,7 +27,7 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   await pool.query('INSERT INTO tournaments VALUES($1,$2,$3)',['t1','owner',{id:'t1',name:'Test League',logoUrl:image,gpayQrUrl:image,rules:{minPlayersPerTeam:2,maxPlayersPerTeam:15,minimumPlayerReserve:100}}]);
   const teams=[{id:'a',tournamentId:'t1',name:'Team A',logo:image,totalPurse:100000,remainingPurse:100000},{id:'b',tournamentId:'t1',name:'Team B',logo:image,totalPurse:100000,remainingPurse:100000,soldWhatsApp:{enabled:true,group:'https://chat.whatsapp.com/TestGroup',cricHeroes:'https://cricheroes.com/invite-team/test'}}];
   for(const team of teams)await pool.query('INSERT INTO teams VALUES($1,$2,$3)',['t1',team.id,team]);
-  const players=Array.from({length:1000},(_,i)=>({id:`p${String(i).padStart(4,'0')}`,tournamentId:'t1',name:`Player ${i}`,mobile:`90000${String(i).padStart(5,'0')}`,status:'AVAILABLE',basePrice:100,photoUrl:image,paymentScreenshotUrl:image}));
+  const players=Array.from({length:1000},(_,i)=>({id:`p${String(i).padStart(4,'0')}`,tournamentId:'t1',name:`Player ${i}`,lotOrder:i+1001,mobile:`90000${String(i).padStart(5,'0')}`,status:'AVAILABLE',basePrice:100,photoUrl:image,paymentScreenshotUrl:image}));
   players[0].customData={uploaded:image,available:false};
   await pool.query('INSERT INTO players SELECT $1,x->>\'id\',x FROM jsonb_array_elements($2::jsonb) x',['t1',JSON.stringify(players)]);
   const owns=async(id,user,client=pool)=>!!(await client.query('SELECT id FROM tournaments WHERE id=$1 AND organizer_id=$2'+(client!==pool?' FOR UPDATE':''),[id,user])).rowCount;
@@ -34,6 +35,7 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   const app=express();app.use(express.json());
   const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, soldWhatsAppEnabled: true });
   for(const mount of [registerSnapshotRoutes,registerRegistrationRoutes,registerRecordMedia]) mount(app,{pool,requireUser,owns});
+  registerPublicDirectoryRoutes(app,{pool});
   const submissions = [];
   app.post('/mock-whatsapp', (req, res) => {
     submissions.push({ authorization: req.headers.authorization, message: req.body });
@@ -104,6 +106,13 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   response=await get('/api/tournaments/t1/registrations?page=0');const page1=await response.json();const page2=await(await get('/api/tournaments/t1/registrations?page=1')).json();
   assert.equal(page1.total,1000);assert.equal(page1.players.length,25);assert.equal(page2.players.length,25);assert.equal(page1.players.some(p=>page2.players.some(q=>p.id===q.id)),false);
   assert.equal((await(await get('/api/tournaments/t1/registrations?q=Player%20999')).json()).matched,1);
+  for (const route of ['/api/tournaments/t1/registrations', '/api/public/tournaments/t1/players-directory']) {
+    for (const query of ['1999', '#1999']) {
+      const matches = await (await get(`${route}?q=${encodeURIComponent(query)}`)).json();
+      assert.equal(matches.matched, 1);
+      assert.equal(matches.players[0].lotOrder, 1999);
+    }
+  }
   assert.equal((await fetch(base+'/api/tournaments/t1/registrations',{headers:{'x-user':'other'}})).status,403);
   const tourRow=(await pool.query(`SELECT ${mediaColumns('tournaments')} FROM tournaments WHERE id=$1`,['t1'])).rows[0];const projected=projectMedia('tournaments',tourRow);assert.ok(!JSON.stringify(projected).includes('base64'));assert.equal(restoreMedia('tournaments',projected,(await pool.query('SELECT data FROM tournaments')).rows[0].data).gpayQrUrl,image);
   const logo=await fetch(base+projected.logoUrl);assert.equal(logo.status,200);assert.equal((await logo.arrayBuffer()).byteLength,20000);

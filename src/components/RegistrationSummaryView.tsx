@@ -1,3 +1,4 @@
+import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
 import { notify } from '../ui/kit';
 import { TeamLogo } from './TeamLogo';
 import { createJsonPoller } from '../../shared/requestJson.js';
@@ -28,6 +29,7 @@ import { Tournament, Player, PlayerRole } from '../types';
 
 
 interface PublicPlayerInfo {
+  lotOrder?: number | null;
   id: string;
   name: string;
   mobile?: string;
@@ -160,7 +162,8 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
     return players.filter((p) => {
       const matchSearch =
         search.trim() === '' ||
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
+        matchesPlayerNumber(p, search) ||
+        p.name.toLowerCase().includes(search.trim().toLowerCase()) ||
         (p.city && p.city.toLowerCase().includes(search.toLowerCase())) ||
         (p.role && p.role.toLowerCase().includes(search.toLowerCase()));
 
@@ -380,7 +383,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search player name, city, style..."
+                placeholder="Name, player #, city or role"
                 className="w-full pl-10 pr-10 py-2.5 bg-slate-900/90 border border-slate-800 rounded-2xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-gold-500/60 focus:ring-1 focus:ring-gold-500/40 transition"
               />
               {search && (
@@ -451,7 +454,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
             <h3 className="text-lg font-bold text-white">No registrations found</h3>
             <p className="text-xs text-slate-400 max-w-sm mx-auto">
               {search
-                ? `No players matched "${search}". Try searching another name or reset filters.`
+                ? `No players matched "${search}". Try searching another name or player number, or reset filters.`
                 : 'No players have registered for this tournament yet. Be the first to register!'}
             </p>
             {tournament?.registrationOpen !== false && tournament?.id && (
@@ -484,7 +487,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                     {player.photoUrl ? (
                       <img decoding="async"
                         src={player.photoUrl}
-                        alt={player.name}
+                        alt={playerDisplayName(player)}
                         loading="lazy"
                         className="w-full h-full object-cover object-top transition-transform duration-500 "
                       />
@@ -533,7 +536,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                   {/* Player Name & Style */}
                   <div className="space-y-1 mb-3">
                     <h3 className="text-base font-display font-bold text-white group-hover:text-gold-300 transition-colors line-clamp-1">
-                      {player.name}
+                      {playerDisplayName(player)}
                     </h3>
                     {player.mobile && (
                       <a href={`tel:${player.mobile}`} onClick={event => event.stopPropagation()} className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-gold-300 w-fit" aria-label={`Call ${player.name} at ${player.mobile}`}>
@@ -611,7 +614,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                   🏏
                 </span>
                 <div>
-                  <h3 className="text-xl font-display font-black text-white">{selectedPlayer.name}</h3>
+                  <h3 className="text-xl font-display font-black text-white">{playerDisplayName(selectedPlayer)}</h3>
                   <p className="text-xs text-slate-400">
                     {(selectedPlayer.village || selectedPlayer.city) ? `${selectedPlayer.village || selectedPlayer.city} • ` : ''}
                     {getRoleBadge(selectedPlayer.role).label}

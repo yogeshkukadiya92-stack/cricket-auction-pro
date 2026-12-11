@@ -1,3 +1,4 @@
+import { playerDisplayName } from '../../shared/playerNumber.js';
 import { csvCell } from '../utils/csvHelper';
 import { PageHead } from '../ui/kit';
 import { formatAuctionPrice } from '../utils/currency';
@@ -78,7 +79,7 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
                   </span>
                   <img decoding="async" loading="lazy" src={p.photoUrl || "/player-placeholder.svg"} alt={p.name} className="w-12 h-12 rounded-xl object-cover" />
                   <div>
-                    <h4 className="text-sm font-bold text-white truncate">{p.name}</h4>
+                    <h4 className="text-sm font-bold text-white truncate">{playerDisplayName(p)}</h4>
                     <p className="caption text-[11px] text-slate-400">{boughtTeam?.name || 'Unknown'}</p>
                     <span className="text-xs font-black text-gold-400 font-mono">
                       {formatPrice(p.soldPrice || 0)}
@@ -162,7 +163,7 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
                           <div className="flex items-center gap-2">
                             <img decoding="async" loading="lazy" src={p.photoUrl || "/player-placeholder.svg"} alt={p.name} className="w-7 h-7 rounded-lg object-cover" />
                             <div>
-                              <span className="font-bold text-white block truncate max-w-[130px]">{p.name}</span>
+                              <span className="font-bold text-white block truncate max-w-[130px]">{playerDisplayName(p)}</span>
                               <span className="caption text-[11px] text-slate-400">{p.role}</span>
                             </div>
                           </div>

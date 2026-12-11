@@ -1,3 +1,4 @@
+import { playerDisplayName } from '../../shared/playerNumber.js';
 import React, { useState } from 'react';
 import { CheckCircle2, Hand, Shield } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
@@ -51,7 +52,7 @@ export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, curren
         <section className="panel p-4 flex items-center gap-4" aria-label="Current lot">
           <img src={currentPlayer.photoUrl || '/player-placeholder.svg'} alt="" className="w-20 h-24 rounded-xl object-cover bg-obsidian-950" />
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-4xl font-extrabold leading-tight text-white break-words">{currentPlayer.name}</h1>
+            <h1 className="font-display text-4xl font-extrabold leading-tight text-white break-words">{playerDisplayName(currentPlayer)}</h1>
             <p className="mt-1.5 text-sm text-slate-300">{currentBid > 0 ? <>Highest <strong className="text-white">{price(currentBid)}</strong>{leadingTeam ? ` · ${leadingTeam.shortCode || leadingTeam.name}` : ''}</> : <>Base <strong className="text-white">{price(currentPlayer.basePrice)}</strong></>}</p>
             <PlayerAuctionHistory tournamentId={currentPlayer.tournamentId} playerId={currentPlayer.id} />
           </div>
@@ -74,7 +75,7 @@ export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, curren
         <div className="panel divide-y divide-white/5 overflow-hidden">
           {squad.map((player) => <div key={player.id} className="flex items-center gap-3 px-3 py-2">
             <img loading="lazy" src={player.photoUrl || '/player-placeholder.svg'} alt="" className="w-8 h-8 rounded-lg object-cover" />
-            <span className="flex-1 min-w-0 text-sm font-bold text-white truncate">{player.name}</span>
+            <span className="flex-1 min-w-0 text-sm font-bold text-white truncate">{playerDisplayName(player)}</span>
             <span className="text-sm font-bold text-slate-200">{price(player.soldPrice || 0)}</span>
           </div>)}
         </div>

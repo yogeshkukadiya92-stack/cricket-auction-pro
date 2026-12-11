@@ -1,3 +1,4 @@
+import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
 import { answerOptions, answerText, dateKey, formatSubmission, formStatus, normalizeAnswer, registrationFields, submissionTime } from './playerRegistrationFilters';
 import { ask, copyText, Empty, Menu, notify, PageHead, publicLink } from '../ui/kit';
 import { PlayerDetailsEditor, type PlayerDetailsChanges } from './PlayerDetailsEditor';
@@ -232,6 +233,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       }
       if (query && ![player.name, player.email || '', village, ...fields.map(field => field.read(player))]
         .some(value => normalizeAnswer(value).includes(query))
+        && !matchesPlayerNumber(player, query)
         && !(mobileQuery && (player.mobile || '').replace(/\D/g, '').includes(mobileQuery))) return false;
       return activeAnswers.every(field => {
         const value = normalizeAnswer(field.read(player));
@@ -286,7 +288,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
       <div className="space-y-2.5">
         <label className="relative block max-w-md"><span className="sr-only">Search players</span>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input type="search" placeholder="Name, mobile, village or answers" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
+          <input type="search" placeholder="Name, player #, mobile, village or answers" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="field pl-9" />
         </label>
         <div className="flex gap-1.5 overflow-x-auto cap-scroll-hide pb-1">
           {([['ALL', 'All', players.length], ['AVAILABLE', 'Waiting', players.filter(p => p.status === 'AVAILABLE').length], ['SOLD', 'Sold', players.filter(p => p.status === 'SOLD').length], ['UNSOLD', 'Unsold', players.filter(p => p.status === 'UNSOLD').length]] as const).map(([value, label, count]) => <button key={value} onClick={() => setStatusFilter(value)} aria-pressed={statusFilter === value} className={`btn min-h-9 px-3 shrink-0 ${statusFilter === value ? 'bg-white text-black' : 'btn-ghost'}`}>{label} <span className="opacity-60">{count}</span></button>)}
@@ -364,7 +366,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                 {player.status !== 'AVAILABLE' && <span className={`absolute top-1.5 right-1.5 rounded-md px-1.5 py-0.5 caption text-[11px] font-extrabold ${player.status === 'SOLD' ? 'bg-emerald-500 text-black' : player.status === 'UNSOLD' ? 'bg-red-500 text-white' : 'bg-gold-500 text-black'}`}>{player.status === 'SOLD' ? 'Sold' : player.status === 'UNSOLD' ? 'Unsold' : 'On block'}</span>}
               </div>
               <div className="p-3 flex-1 flex flex-col">
-                <h2 className="font-display text-2xl font-extrabold leading-tight text-white truncate">{player.name}</h2>
+                <h2 className="font-display text-2xl font-extrabold leading-tight text-white truncate">{playerDisplayName(player)}</h2>
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
                   <Phone aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                   <span className="select-text break-all">{player.mobile?.trim() || 'No mobile number'}</span>
