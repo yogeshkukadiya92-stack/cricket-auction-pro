@@ -103,13 +103,18 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
   const [csvMessage, setCsvMessage] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState('');
-  const runExport = async (images = false) => {
+  const runExport = async (format: 'excel' | 'photos' | 'pdf') => {
     setExportBusy(true);
     setExportError('');
     try {
-      const { exportRegistrationsExcel, downloadRegistrationImages } = await import('../utils/registrationExport');
-      if (images) await downloadRegistrationImages(players);
-      else await exportRegistrationsExcel(players, customFields);
+      if (format === 'pdf') {
+        const { downloadLandscapeRegistrations } = await import('../utils/registrationPdf');
+        await downloadLandscapeRegistrations(filteredRows.map(({ player }) => player));
+      } else {
+        const { exportRegistrationsExcel, downloadRegistrationImages } = await import('../utils/registrationExport');
+        if (format === 'photos') await downloadRegistrationImages(players);
+        else await exportRegistrationsExcel(players, customFields);
+      }
     } catch (err) {
       setExportError((err as Error).message);
     } finally {
@@ -275,8 +280,9 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
           ]} />
           <Menu label={exportBusy ? 'Preparing…' : 'Excel'} icon={FileSpreadsheet} items={[
             ...(onOpenBulkUpload ? [{ label: 'Import players', icon: FileUp, onClick: onOpenBulkUpload }] : []),
-            { label: 'Download Excel', icon: Download, disabled: exportBusy, onClick: () => { void runExport(); } },
-            { label: 'Download photos (ZIP)', icon: Download, disabled: exportBusy, onClick: () => { void runExport(true); } },
+            { label: 'Download Excel', icon: Download, disabled: exportBusy, onClick: () => { void runExport('excel'); } },
+            { label: 'Download Landscape PDF', icon: Download, disabled: exportBusy || !filteredRows.length, onClick: () => { void runExport('pdf'); } },
+            { label: 'Download photos (ZIP)', icon: Download, disabled: exportBusy, onClick: () => { void runExport('photos'); } },
           ]} />
           <button onClick={() => { setBasePrice(defaultBasePrice); setIsAddModalOpen(true); }} className="btn btn-primary"><Plus className="w-4 h-4" />Add player</button>
         </>}
