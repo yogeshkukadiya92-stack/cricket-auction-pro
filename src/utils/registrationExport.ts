@@ -1,3 +1,4 @@
+import { playersByLotNumber } from '../../shared/playerNumber.js';
 import { readExportImage } from '../../shared/exportImage.js';
 import { Player, CustomFormField } from '../types';
 
@@ -24,14 +25,14 @@ export async function exportRegistrationsExcel(players: Player[], fields: Custom
   const ExcelJS = excelMod.default || excelMod;
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Registrations');
-  const keys = [...new Set(players.flatMap(p => Object.keys(p)))].filter(k => !['photoUrl', 'paymentScreenshotUrl', 'customData', 'stats'].includes(k));
+  const keys = [...new Set(players.flatMap(p => Object.keys(p)))].filter(k => !['photoUrl', 'paymentScreenshotUrl', 'customData', 'stats', 'lotOrder'].includes(k));
   const stats = [...new Set(players.flatMap(p => Object.keys(p.stats || {})))];
   const custom = [...new Set(players.flatMap(p => Object.keys(p.customData || {})))];
-  sheet.columns = [ ...keys.map(k => ({ header: k, key: k, width: 24 })), ...stats.map(k => ({ header: `Stats: ${k}`, key: `stats.${k}`, width: 18 })), ...custom.map(k => ({ header: fields.find(f => f.id === k)?.label || k, key: `custom.${k}`, width: 30 })), { header: 'Player Photo', key: 'photo', width: 24 }, { header: 'Payment Screenshot', key: 'receipt', width: 30 } ];
+  sheet.columns = [{ header: 'Lot Number', key: 'lotOrder', width: 14 }, ...keys.map(k => ({ header: k, key: k, width: 24 })), ...stats.map(k => ({ header: `Stats: ${k}`, key: `stats.${k}`, width: 18 })), ...custom.map(k => ({ header: fields.find(f => f.id === k)?.label || k, key: `custom.${k}`, width: 30 })), { header: 'Player Photo', key: 'photo', width: 24 }, { header: 'Payment Screenshot', key: 'receipt', width: 30 } ];
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
   sheet.getRow(1).font = { bold: true };
-  for (const player of players) {
-    const values: Record<string, string> = {};
+  for (const player of playersByLotNumber(players)) {
+    const values: Record<string, string | number | undefined> = { lotOrder: player.lotOrder == null ? undefined : Number(player.lotOrder) };
     keys.forEach(k => { values[k] = text(player[k as keyof Player]); });
     stats.forEach(k => { values[`stats.${k}`] = text(player.stats?.[k]); });
     custom.forEach(k => { values[`custom.${k}`] = imageData(player.customData?.[k]) ? 'Uploaded image — see ZIP' : text(player.customData?.[k]); });

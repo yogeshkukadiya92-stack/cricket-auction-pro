@@ -1,3 +1,4 @@
+import { playersByLotNumber } from '../../shared/playerNumber.js';
 import { Player, PlayerRole, PlayerCategory } from '../types';
 
 export const CSV_SAMPLE_HEADER =
@@ -32,7 +33,7 @@ export function downloadSampleCsvTemplate() {
 }
 
 export function exportPlayersToCsv(players: Player[]) {
-  const rows = players.map((p) => [
+  const rows = playersByLotNumber(players).map((p) => [
     csvCell(p.name),
     p.role,
     p.category,
@@ -47,9 +48,10 @@ export function exportPlayersToCsv(players: Player[]) {
     csvCell(p.mobile),
     p.status,
     p.soldPrice || '',
+    csvCell(p.lotOrder),
   ]);
 
-  const header = `${CSV_SAMPLE_HEADER},Status,SoldPrice`;
+  const header = `${CSV_SAMPLE_HEADER},Status,SoldPrice,Lot Number`;
   const csvContent = [header, ...rows.map((r) => r.join(','))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

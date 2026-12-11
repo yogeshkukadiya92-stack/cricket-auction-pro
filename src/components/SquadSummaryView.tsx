@@ -1,4 +1,4 @@
-import { playerDisplayName } from '../../shared/playerNumber.js';
+import { playerDisplayName, playersByLotNumber } from '../../shared/playerNumber.js';
 import { csvCell } from '../utils/csvHelper';
 import { PageHead } from '../ui/kit';
 import { formatAuctionPrice } from '../utils/currency';
@@ -35,12 +35,23 @@ export const SquadSummaryView: React.FC<SquadSummaryViewProps> = ({
   const topBuys = [...soldPlayers].sort((a, b) => (b.soldPrice || 0) - (a.soldPrice || 0)).slice(0, 4);
 
   const handleExportCSV = () => {
-    const rows = [['Team', 'Owner', 'Player', 'Role', 'Category', 'Base price', 'Sold price', 'Status']];
-    soldPlayers.forEach((p) => {
-      const team = teams.find((t) => t.id === p.soldToTeamId);
-      rows.push([team?.name || '', team?.ownerName || '', p.name, p.role, p.category || '', String(p.basePrice), String(p.soldPrice ?? p.basePrice), 'SOLD']);
-    });
-    players.filter((p) => p.status === 'UNSOLD').forEach((p) => rows.push(['Unsold', '', p.name, p.role, p.category || '', String(p.basePrice), '0', 'UNSOLD']));
+    const rows = [['Team', 'Owner', 'Player', 'Role', 'Category', 'Base price', 'Sold price', 'Status', 'Lot Number']];
+    const completedPlayers = players.filter(p => p.status === 'SOLD' || p.status === 'UNSOLD');
+    for (const p of playersByLotNumber(completedPlayers)) {
+      const sold = p.status === 'SOLD';
+      const team = sold ? teams.find(t => t.id === p.soldToTeamId) : undefined;
+      rows.push([
+        sold ? team?.name || '' : 'Unsold',
+        team?.ownerName || '',
+        p.name,
+        p.role,
+        p.category || '',
+        String(p.basePrice),
+        String(sold ? p.soldPrice ?? p.basePrice : 0),
+        p.status,
+        String(p.lotOrder ?? ''),
+      ]);
+    }
     const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\n')}`;
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
