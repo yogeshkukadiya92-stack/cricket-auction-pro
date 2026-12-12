@@ -321,7 +321,13 @@ app.get('/api/tournaments/:id/players/:playerId/history', requireUser, async (re
   })) });
 });
 
-const publishAuctionUpdate = registerAuctionUpdates(app, { requireUser, owns });
+const invalidatePublicSummary = registerPublicSummaryRoutes(app, { pool });
+const publishAuctionUpdate = registerAuctionUpdates(app, {
+  requireUser,
+  owns,
+  exists: async id => (await pool.query('SELECT 1 FROM tournaments WHERE id=$1', [id])).rowCount > 0,
+  invalidatePublicSummary,
+});
 registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate });
 
 app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
@@ -484,7 +490,6 @@ app.get('/api/public/tournaments/:id', async (req, res) => {
 registerPublicDirectoryRoutes(app, { pool });
 registerRegistrationRoutes(app, { pool, requireUser, owns });
 
-registerPublicSummaryRoutes(app, { pool });
 registerRegistrationIdentityRoutes(app, { pool, limit });
 
 app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {

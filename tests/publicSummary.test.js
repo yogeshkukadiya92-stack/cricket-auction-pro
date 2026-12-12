@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { registerAuctionUpdates } from '../server/auctionUpdates.js';
 import { registerPublicSummaryRoutes } from '../server/publicSummaryRoutes.js';
 
 test('summary keeps live state and totals exact while excluding embedded images and private form fields', async t => {
@@ -22,10 +23,16 @@ test('summary keeps live state and totals exact while excluding embedded images 
     if (sql.includes('FROM teams')) return { rows: [{ data: { id: 'team1', name: 'Team', remainingPurse }, uploaded_image: true }] };
     return { rows: Array.from({ length: 35 }, (_, i) => ({ data: { id: `p${i}`, name: `Player ${i}`, role: 'BATSMAN', approvalStatus: 'APPROVED', status: i === 0 ? 'IN_AUCTION' : 'AVAILABLE', basePrice: 20000 }, uploaded_image: true })) };
   } };
-  registerPublicSummaryRoutes(app, { pool });
+  const invalidatePublicSummary = registerPublicSummaryRoutes(app, { pool });
+  const publish = registerAuctionUpdates(app, {
+    requireUser: (_req, res) => res.sendStatus(401),
+    owns: async () => false,
+    exists: async id => id === 't1',
+    invalidatePublicSummary,
+  });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${server.address().port}/api/public/tournaments/t1/summary`;
   const response = await fetch(url);
   assert.equal(response.status, 200);
@@ -44,16 +51,28 @@ test('summary keeps live state and totals exact while excluding embedded images 
   assert.match(data.teams[0].logo, /\/teams\/team1\/logo$/);
   assert.match(data.tournament.logoUrl, /\/logo$/);
   assert.equal(rosterReads, 3);
-  await new Promise(resolve => setTimeout(resolve, 550));
+  const streamUrl = url.replace('/summary', '/auction-updates');
+  assert.equal((await fetch(streamUrl.replace('/t1/', '/unknown/'))).status, 404);
+  assert.equal((await fetch(streamUrl.replace('/public', ''))).status, 401);
+  const stream = await fetch(streamUrl, { signal: AbortSignal.timeout(3000) });
+  assert.match(stream.headers.get('content-type'), /text\/event-stream/);
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  assert.match(decoder.decode((await reader.read()).value), /event: ready/);
+
   currentBid = 30000;
+  publish('t1', { bidOnly: true });
+  assert.equal(decoder.decode((await reader.read()).value), 'event: auction-bid\ndata: {}\n\n');
   const bidUpdate = await (await fetch(`${url}?rosterVersion=${data.rosterVersion}`)).json();
   assert.equal(bidUpdate.liveState.currentBid, 30000);
   assert.equal(bidUpdate.players, undefined);
   assert.equal(rosterReads, 3, 'A bid reloads live state without rebuilding the roster');
 
-  await new Promise(resolve => setTimeout(resolve, 550));
   rosterVersion = '2';
   remainingPurse = 45000;
+  publish('t1');
+  assert.equal(decoder.decode((await reader.read()).value), 'event: auction-change\ndata: {}\n\n');
+  await reader.cancel();
   const saleUpdate = await (await fetch(`${url}?rosterVersion=${data.rosterVersion}`)).json();
   assert.equal(saleUpdate.teams[0].remainingPurse, 45000);
   assert.notEqual(saleUpdate.rosterVersion, data.rosterVersion);

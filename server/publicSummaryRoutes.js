@@ -98,4 +98,6 @@ export function registerPublicSummaryRoutes(app, { pool }) {
     const registrationStats = { total: playerRows.rows.length, pending: registrationPlayers.filter(p => p.approvalStatus === 'PENDING').length, approved: players.length, rejected: registrationPlayers.filter(p => p.approvalStatus === 'REJECTED').length };
     return { tournament, teams, players, registrationPlayers, registrationStats };
   }
+
+  return id => snapshots.delete(id);
 }

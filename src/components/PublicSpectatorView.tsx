@@ -18,11 +18,13 @@ import {
   Clock,
 } from 'lucide-react';
 import { Tournament, Team, Player, BidRecord } from '../types';
+import confetti from 'canvas-confetti';
 import { TeamLogo } from './TeamLogo';
 import { getBidBudget } from '../../shared/auctionBudget.js';
 
 interface PublicSpectatorViewProps {
   tournament: Tournament;
+  sale?: { player: Player; team: Team; price: number } | null;
   teams: Team[];
   players: Player[];
   registrationPlayers?: Player[];
@@ -36,6 +38,7 @@ interface PublicSpectatorViewProps {
 
 export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
   tournament,
+  sale,
   teams,
   players,
   currentPlayer,
@@ -54,6 +57,13 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
   useEffect(() => { if (detailFilter) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [detailFilter]);
   const [shareError, setShareError] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (!sale) return;
+    const colors = [sale.team.colorHex || '#22c55e', '#facc15', '#ffffff'];
+    confetti({ particleCount: 50, angle: 65, spread: 65, origin: { x: 0.12, y: 0.65 }, colors, disableForReducedMotion: true });
+    confetti({ particleCount: 50, angle: 115, spread: 65, origin: { x: 0.88, y: 0.65 }, colors, disableForReducedMotion: true });
+  }, [sale]);
 
   // Sync selectedTeamTab if teams change
   useEffect(() => {
@@ -100,6 +110,19 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
 
   return (
     <div className="min-h-screen bg-slate-950 text-white font-sans selection:bg-gold-500 selection:text-slate-950">
+      {sale && <div key={sale.player.id} className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-slate-950/75 p-4" role="status" aria-atomic="true">
+        <div className="cap-rise w-full max-w-lg rounded-3xl border border-emerald-400/50 bg-slate-950 p-6 text-center shadow-2xl shadow-emerald-500/20 sm:p-8">
+          <div className="cap-stamp inline-block rounded-xl border-4 border-emerald-400 px-5 py-1 font-display text-5xl font-black text-emerald-400 sm:text-7xl">SOLD</div>
+          <img src={sale.player.photoUrl || '/player-placeholder.svg'} alt="" className="mx-auto mt-6 h-24 w-24 rounded-2xl bg-slate-900 object-cover sm:h-32 sm:w-32" />
+          <p className="mt-3 break-words font-display text-2xl font-black text-white sm:text-4xl">{playerDisplayName(sale.player)}</p>
+          <div className="mt-3 flex items-center justify-center gap-2 text-lg font-bold">
+            <TeamLogo logo={sale.team.logo} className="h-8 w-8 text-2xl" />
+            <span>{sale.team.name}</span>
+          </div>
+          <p className="score mt-2 break-words text-4xl font-black text-gold-400 sm:text-5xl">{formatPrice(sale.price)}</p>
+        </div>
+      </div>}
+
       {/* Top Floating Spectator Header */}
       <header className="sticky top-0 z-40 bg-slate-900/80 backdrop-blur-md border-b border-slate-800 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">

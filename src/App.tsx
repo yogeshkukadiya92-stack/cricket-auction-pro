@@ -300,17 +300,22 @@ function AppContent() {
     if (!id) return;
     let cancelled = false;
     let refreshing = false;
+    let refreshPending = false;
+    let lastRefresh = 0;
     let rosterVersion = '';
+    const path = `/api/public/tournaments/${encodeURIComponent(id)}`;
     const poll = createJsonPoller();
     let controller: AbortController | undefined;
     const refresh = async () => {
-      if (cancelled || refreshing || document.visibilityState === 'hidden') return;
+      if (cancelled || document.visibilityState === 'hidden') return;
+      if (refreshing) { refreshPending = true; return; }
       refreshing = true;
+      lastRefresh = Date.now();
       controller = new AbortController();
       const requestController = controller;
       const timeout = window.setTimeout(() => requestController.abort(), 15000);
       try {
-        const data = await poll(`/api/public/tournaments/${encodeURIComponent(id)}/summary${rosterVersion ? '?rosterVersion=' + rosterVersion : ''}`, { cache: 'no-store', signal: requestController.signal });
+        const data = await poll(`${path}/summary${rosterVersion ? '?rosterVersion=' + rosterVersion : ''}`, { cache: 'no-store', signal: requestController.signal });
         if (cancelled) return;
         setDataError('');
         if (!data) return;
@@ -322,11 +327,34 @@ function AppContent() {
           setPublicSummary(prev => prev && ({ ...prev, liveState: data.liveState }));
         }
       } catch (err) { if (!cancelled) setDataError(requestController.signal.aborted ? 'Loading took too long. Please retry.' : (err as Error).message); }
-      finally { window.clearTimeout(timeout); refreshing = false; }
+      finally {
+        window.clearTimeout(timeout);
+        refreshing = false;
+        if (refreshPending) {
+          refreshPending = false;
+          void refresh();
+        }
+      }
     };
+    const stream = typeof EventSource === 'undefined' ? null : new EventSource(`${path}/auction-updates`);
+    stream?.addEventListener('ready', refresh);
+    stream?.addEventListener('auction-change', refresh);
+    stream?.addEventListener('auction-bid', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
     void refresh();
-    const timer = setInterval(refresh, 1000);
-    return () => { cancelled = true; controller?.abort(); clearInterval(timer); };
+    // Poll even with a stream to reconcile writes from other instances or missed updates.
+    const timer = window.setInterval(() => {
+      if (!refreshing && Date.now() - lastRefresh >= 900) void refresh();
+    }, 1000);
+    return () => {
+      cancelled = true;
+      stream?.close();
+      controller?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
   }, [viewMode]);
 
   // Load only the signed-in organizer's records from the server.
@@ -1085,7 +1113,7 @@ function AppContent() {
 
   if (viewMode === 'PUBLIC_SUMMARY' && new URLSearchParams(window.location.search).has('tournamentId')) {
     if (!publicSummary) return <LoadingScreen error={dataError} />;
-    return <>{dataError && <div role="status" className="bg-slate-950 text-amber-300 text-center text-sm py-1">{dataError}</div>}<PublicSpectatorView tournament={publicSummary.tournament} teams={publicSummary.teams} players={publicSummary.players} registrationStats={publicSummary.registrationStats} registrationPlayers={publicSummary.registrationPlayers} currentPlayer={publicSummary.players.find(p => p.id === (publicSummary as any).liveState?.currentPlayerId)} currentBid={(publicSummary as any).liveState?.currentBid} leadingTeam={publicSummary.teams.find(t => t.id === (publicSummary as any).liveState?.leadingTeam?.id)} bidsHistory={(publicSummary as any).liveState?.bidsHistory || []} /></>;
+    return <>{dataError && <div role="status" className="bg-slate-950 text-amber-300 text-center text-sm py-1">{dataError}</div>}<PublicSpectatorView sale={isSold ? lastSoldInfo : null} tournament={publicSummary.tournament} teams={publicSummary.teams} players={publicSummary.players} registrationStats={publicSummary.registrationStats} registrationPlayers={publicSummary.registrationPlayers} currentPlayer={publicSummary.players.find(p => p.id === (publicSummary as any).liveState?.currentPlayerId)} currentBid={(publicSummary as any).liveState?.currentBid} leadingTeam={publicSummary.teams.find(t => t.id === (publicSummary as any).liveState?.leadingTeam?.id)} bidsHistory={(publicSummary as any).liveState?.bidsHistory || []} /></>;
   }
   if (viewMode === 'OBS' && new URLSearchParams(window.location.search).has('tournamentId')) {
     if (!publicSummary) return <main className="sr-only" role="status">{dataError || 'Loading auction…'}</main>;
