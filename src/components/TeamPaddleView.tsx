@@ -10,6 +10,7 @@ import { isImageLogo } from './TeamLogo';
 import { PlayerAuctionHistory } from './PlayerAuctionHistory';
 
 interface TeamPaddleViewProps {
+  paused?: boolean;
   allTeams: Team[];
   currentPlayer: Player | null;
   currentBid: number;
@@ -21,7 +22,7 @@ interface TeamPaddleViewProps {
   onOpenTeams?: () => void;
 }
 
-export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, currentPlayer, currentBid, leadingTeam, allPlayers, playerBonuses, rules, onPlaceBid, onOpenTeams }) => {
+export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ paused, allTeams, currentPlayer, currentBid, leadingTeam, allPlayers, playerBonuses, rules, onPlaceBid, onOpenTeams }) => {
   const [selectedTeamId, setSelectedTeamId] = useState<string>(allTeams[0]?.id || '');
   const team = allTeams.find((t) => t.id === selectedTeamId) || allTeams[0];
   if (!team) return <Empty icon={Shield} title="Add teams first" actions={<button className="btn btn-primary" onClick={onOpenTeams}>Add teams</button>} />;
@@ -30,11 +31,12 @@ export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, curren
   const squad = allPlayers.filter((p) => p.status === 'SOLD' && p.soldToTeamId === team.id);
   const nextBid = currentBid === 0 ? currentPlayer?.basePrice || 0 : Math.max(currentPlayer?.basePrice || 0, currentBid + (rules.bidIncrement || currentPlayer?.basePrice || 20000));
   const budget = getBidBudget(team, allPlayers, withSlotReserve(rules, currentPlayer?.basePrice), playerBonuses.find(entry => entry.teamId === team.id)?.amount);
-  const biddable = !!currentPlayer && ['AVAILABLE', 'IN_AUCTION'].includes(currentPlayer.status) && !budget.squadComplete && nextBid <= budget.maxBid;
+  const biddable = !paused && !!currentPlayer && ['AVAILABLE', 'IN_AUCTION'].includes(currentPlayer.status) && !budget.squadComplete && nextBid <= budget.maxBid;
   const leading = leadingTeam?.id === team.id;
 
   return (
     <div className="max-w-xl mx-auto space-y-4">
+      {paused && <p role="status" className="font-bold text-amber-300">Auction paused</p>}
       <label className="block">
         <span className="sr-only">Your team</span>
         <select value={team.id} onChange={(e) => setSelectedTeamId(e.target.value)} className="field font-bold">

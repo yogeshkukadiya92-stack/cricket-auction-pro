@@ -1,6 +1,6 @@
-import { matchesPlayerNumber, playerDisplayName } from '../../shared/playerNumber.js';
+import { playerDisplayName, playerNumberQuery } from '../../shared/playerNumber.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Check, Gavel, Keyboard, ListOrdered, Search, Shield, Shuffle, Sparkles, Undo2, Users, X, Zap } from 'lucide-react';
+import { Ban, Check, Gavel, Keyboard, ListOrdered, Pause, Play, Search, Shield, Shuffle, Sparkles, Undo2, Users, X, Zap } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
 import { AuctionRules, Player, PlayerBonus, Team } from '../types';
 import { sounds } from '../soundEffects';
@@ -9,7 +9,6 @@ import { ask, Empty, Hint, notify } from '../ui/kit';
 import { PlayerAuctionHistory } from './PlayerAuctionHistory';
 import { TeamLogo } from './TeamLogo';
 import { AuctionBalanceDialog } from './AuctionBalanceDialog';
-import { useAuctionCountdown } from '../utils/useAuctionCountdown';
 
 interface AuctioneerConsoleProps {
   currentPlayer: Player | null;
@@ -23,8 +22,12 @@ interface AuctioneerConsoleProps {
   onAdjustPurse: (team: Team, amount: number) => Promise<boolean>;
   onSetPlayerBonus: (teamId: string, playerId: string, expectedAmount: number, amount: number) => Promise<boolean>;
   busy?: boolean;
+  paused: boolean;
+  manualAuction: boolean;
+  onPause: () => void;
+  onResume: () => void;
+  onToggleManual: () => void;
   isSold?: boolean;
-  isUnsold?: boolean;
   lastSoldInfo?: { player: Player; team: Team; price: number } | null;
   onPlaceBid: (team: Team, newAmount: number) => void;
   onReverseSale: (player: Player, status: 'AVAILABLE' | 'UNSOLD') => void;
@@ -42,7 +45,7 @@ interface AuctioneerConsoleProps {
 const roleName: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
 export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
-  currentPlayer, currentBid, deadlineAt, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, isUnsold, lastSoldInfo,
+  paused, manualAuction, onPause, onResume, onToggleManual, currentPlayer, currentBid, deadlineAt, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, lastSoldInfo,
   playerBonuses, onAdjustPurse, onSetPlayerBonus, onReverseSale, onPlaceBid, onSold, onUnsold, onUndoBid, onSelectPlayer, onRandomDraw, onOpenFortuneWheel, onLaunchAcceleratedRound, onOpenPlayers, onOpenTeams,
 }) => {
   const baseStep = rules.bidIncrement || currentPlayer?.basePrice || 20000;
@@ -80,9 +83,8 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
   const customAmount = customOpen && custom ? Number(custom) : 0;
   const nextBid = customOpen ? customAmount : currentBid > 0 ? Math.max(currentPlayer?.basePrice || 0, currentBid + baseStep * multiplier) : currentPlayer?.basePrice || 0;
-  const timeLeft = useAuctionCountdown(currentBid > 0 && !isSold && !isUnsold ? deadlineAt : null);
   const hasBid = currentBid > 0 && !!leadingTeam;
-  const locked = busy || !!isSold || !!isUnsold;
+  const locked = busy || paused;
 
   const budgetRules = useMemo(() => withSlotReserve(rules, currentPlayer?.basePrice), [rules, currentPlayer?.basePrice]);
   const budgets = useMemo(() => new Map(allTeams.map(team =>
@@ -141,6 +143,19 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
   return (
     <div className="space-y-4 pb-32 md:pb-24">
+      <section className="panel flex flex-wrap items-center justify-between gap-3 p-4" aria-label="Auction controls">
+        <p role="status" className={paused ? 'font-bold text-amber-300' : 'font-bold text-white'}>
+          {paused ? 'Auction paused' : 'Auction running'}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-ghost" aria-pressed={manualAuction} disabled={busy || paused} onClick={onToggleManual}>
+            Single-laptop mode {manualAuction ? 'on' : 'off'}
+          </button>
+          {paused
+            ? <button type="button" className="btn btn-primary" disabled={busy} onClick={onResume}><Play className="w-4 h-4" />Resume Auction</button>
+            : <button type="button" className="btn btn-ghost" disabled={busy} onClick={onPause}><Pause className="w-4 h-4" />Stop Auction</button>}
+        </div>
+      </section>
       {/* Progress and lot selection */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-bold text-slate-300"><span className="text-white">{soldCount}</span> sold · <span className="text-white">{available.length}</span> waiting · <span className="text-white">{unsoldCount}</span> unsold</p>
@@ -176,8 +191,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
           </div>
           <div className="relative border-t md:border-t-0 md:border-l border-white/10 p-4 sm:p-5 flex flex-col justify-center min-w-0" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}22` } : undefined}>
             <p className="text-xs font-extrabold text-slate-300">{hasBid ? 'Highest bid' : 'Opening bid'}</p>
-            {timeLeft !== null ? <p role="timer" aria-label="Time left" className="font-bold text-gold-400">{timeLeft}s remaining</p>
-              : !isSold && !isUnsold && (!deadlineAt && !currentBid
+            {!paused && (!manualAuction && !deadlineAt && !currentBid
                 ? <button className="btn btn-primary" disabled={locked} onClick={() => onSelectPlayer(currentPlayer)}>Open bidding</button>
                 : !currentBid && <p className="text-sm text-slate-300">Waiting for first bid</p>)}
             <p key={currentBid} className="cap-bid score text-6xl sm:text-7xl xl:text-8xl leading-tight text-white truncate">{price(hasBid ? currentBid : currentPlayer.basePrice)}</p>
@@ -226,8 +240,8 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         <h1 className="font-display text-5xl font-extrabold text-white">{available.length ? 'Ready for the next lot' : unsoldCount ? 'Main round finished' : 'Auction finished'}</h1>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {available.length > 0 && <>
-            <button onClick={() => onSelectPlayer(available[0])} disabled={busy} className="btn btn-primary min-h-12 text-base"><Gavel className="w-5 h-5" />Call lot {available[0].lotOrder || 1}</button>
-            <button onClick={onRandomDraw} disabled={busy} className="btn btn-ghost min-h-12"><Shuffle className="w-4 h-4" />Random</button>
+            <button onClick={() => onSelectPlayer(available[0])} disabled={locked} className="btn btn-primary min-h-12 text-base"><Gavel className="w-5 h-5" />Call lot {available[0].lotOrder || 1}</button>
+            <button onClick={onRandomDraw} disabled={locked} className="btn btn-ghost min-h-12"><Shuffle className="w-4 h-4" />Random</button>
           </>}
           {!available.length && unsoldCount > 0 && onLaunchAcceleratedRound && <button onClick={() => setRoundOpen(true)} className="btn btn-primary min-h-12 text-base"><Zap className="w-5 h-5" />Start next round with all unsold players</button>}
         </div>
@@ -278,9 +292,27 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
   );
 };
 
+const PLAYER_QUEUE_PAGE_SIZE = 32;
+
 function PlayerQueue({ players, current, price, onClose, onPick, onRandom }: { players: Player[]; current: Player | null; price: (value: number) => string; onClose: () => void; onPick: (player: Player) => void; onRandom: () => void }) {
   const [query, setQuery] = useState('');
-  const shown = players.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()) || matchesPlayerNumber(p, query));
+  const [page, setPage] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const matches = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    if (!search) return players;
+    const lot = playerNumberQuery(search);
+    return players.filter(player => player.name.toLowerCase().includes(search) ||
+      (lot !== null && String(player.lotOrder) === lot));
+  }, [players, query]);
+  const pageCount = Math.ceil(matches.length / PLAYER_QUEUE_PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(0, pageCount - 1));
+  const start = currentPage * PLAYER_QUEUE_PAGE_SIZE;
+  const shown = matches.slice(start, start + PLAYER_QUEUE_PAGE_SIZE);
+
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [currentPage, query]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -294,18 +326,23 @@ function PlayerQueue({ players, current, price, onClose, onPick, onRandom }: { p
           <button onClick={onClose} aria-label="Close" className="btn-icon"><X className="w-5 h-5" /></button>
         </div>
         <div className="flex gap-2">
-          <label className="relative flex-1"><span className="sr-only">Search player</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" /><input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or player #" className="field pl-9" /></label>
+          <label className="relative flex-1"><span className="sr-only">Search player</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" /><input autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder="Name or player #" className="field pl-9" /></label>
           <button onClick={onRandom} className="btn btn-ghost min-h-11"><Shuffle className="w-4 h-4" />Random</button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto p-2">
+      <div ref={list} className="flex-1 overflow-y-auto p-2">
         {shown.map((player) => <button key={player.id} onClick={() => onPick(player)} className={`w-full flex items-center gap-3 rounded-xl p-2 text-left hover:bg-white/5 ${current?.id === player.id ? 'bg-white/5' : ''}`}>
-          <img loading="lazy" src={player.photoUrl || '/player-placeholder.svg'} alt="" className="w-10 h-10 rounded-lg object-cover bg-obsidian-950" />
+          <img loading="lazy" decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt="" className="w-10 h-10 rounded-lg object-cover bg-obsidian-950" />
           <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-white truncate">{playerDisplayName(player)}</span><span className="block text-xs text-slate-400 truncate">{roleName[player.role] || player.role} · {price(player.basePrice)}</span></span>
           {current?.id === player.id && <Check className="w-4 h-4 text-gold-400" />}
         </button>)}
         {!shown.length && <p className="p-8 text-center text-sm text-slate-400">No match</p>}
       </div>
+      {pageCount > 1 && <nav aria-label="Player list pages" className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 p-3">
+        <button type="button" className="btn btn-ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
+        <span aria-live="polite" className="text-center text-xs text-slate-300">{start + 1}–{start + shown.length} of {matches.length}</span>
+        <button type="button" className="btn btn-ghost" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+      </nav>}
     </aside>
   </div>;
 }

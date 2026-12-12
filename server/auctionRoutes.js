@@ -27,6 +27,47 @@ const execute = async (tournamentId, command, userId) => {
     }
     const rules = tournament.rows[0]?.rules || {};
     const timerSeconds = Number.isFinite(rules.timerSeconds) && rules.timerSeconds >= 1 ? rules.timerSeconds : 15;
+    const lotDeadline = () => state.manualAuction ? null : deadline(timerSeconds);
+    if (['PAUSE', 'RESUME', 'SET_MODE'].includes(command.action)) {
+      const paused = Boolean(state.auctionPaused);
+      if (!(state.auctionStarted || state.deadlineAt || state.currentBid)) {
+        throw Object.assign(new Error('Start the auction first'), { status: 409 });
+      }
+      if (command.action === 'SET_MODE') {
+        if (paused) throw Object.assign(new Error('Resume the auction before changing its mode'), { status: 409 });
+        if (typeof command.manualAuction !== 'boolean') throw Object.assign(new Error('Invalid auction mode'), { status: 400 });
+      }
+      const unchanged = command.action === 'PAUSE' ? paused
+        : command.action === 'RESUME' ? !paused
+        : Boolean(state.manualAuction) === command.manualAuction;
+      if (unchanged) {
+        await client.query('COMMIT');
+        return { success: true, liveState: state };
+      }
+      if (expired) throw Object.assign(new Error('Bidding time is up for this player'), { status: 409 });
+      if (command.action === 'PAUSE') {
+        state.auctionPaused = true;
+        state.pausedRemainingMs = state.deadlineAt ? Math.max(1, state.deadlineAt - Date.now()) : null;
+        state.deadlineAt = null;
+      } else if (command.action === 'RESUME') {
+        state.auctionPaused = false;
+        state.deadlineAt = state.currentPlayerId && state.pausedRemainingMs ? Date.now() + state.pausedRemainingMs : null;
+        delete state.pausedRemainingMs;
+      } else {
+        state.manualAuction = command.manualAuction;
+        state.deadlineAt = state.currentPlayerId ? lotDeadline() : null;
+      }
+      state.auctionStarted = true;
+      state.revision = randomUUID();
+      state.tournamentId = tournamentId;
+      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
+      await client.query('COMMIT');
+      publishAuctionUpdate(tournamentId);
+      return { success: true, liveState: state };
+    }
+    if (state.auctionPaused && !['EXPIRE', 'ADJUST_PURSE', 'REVERSE_SALE', 'RESET'].includes(command.action)) {
+      throw Object.assign(new Error('Auction is paused. Resume to continue.'), { status: 409 });
+    }
     const tournamentBasePrice = tournament.rows[0]?.base_price;
     if (expired && ['BID', 'BID_BATCH', 'UNDO', 'SELECT', 'DRAW', 'ACCELERATE'].includes(command.action)) {
       throw Object.assign(new Error('Bidding time is up for this player'), { status: 409 });
@@ -45,7 +86,7 @@ const execute = async (tournamentId, command, userId) => {
         const result = await client.query(`SELECT ${mediaColumns('teams')} FROM teams WHERE tournament_id=$1 AND id=$2`, [tournamentId, previous.teamId]);
         if (result.rows[0]) leadingTeam = projectMedia('teams', result.rows[0]);
       }
-      state = { ...state, revision: randomUUID(), tournamentId, deadlineAt: deadline(timerSeconds), bidsHistory: history, currentBid: previous?.amount || 0, leadingTeam };
+      state = { ...state, revision: randomUUID(), tournamentId, deadlineAt: lotDeadline(), bidsHistory: history, currentBid: previous?.amount || 0, leadingTeam };
       await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
       await client.query('COMMIT');
       publishAuctionUpdate(tournamentId);
@@ -53,7 +94,7 @@ const execute = async (tournamentId, command, userId) => {
     }
     if (command.action === 'START' || command.action === 'DRAW') {
       const starting = command.action === 'START';
-      if (starting && state.currentPlayerId && (state.auctionStarted || state.deadlineAt || state.currentBid)) {
+      if (starting && (state.auctionStarted || state.deadlineAt || state.currentBid)) {
         await client.query('COMMIT');
         return { success: true, liveState: state };
       }
@@ -68,7 +109,8 @@ const execute = async (tournamentId, command, userId) => {
       const next = draw(candidates.filter(player => player.id !== state.currentPlayerId)) ||
         (starting ? candidates.find(player => player.id === state.currentPlayerId) : undefined);
       if (!next) throw Object.assign(new Error(candidates.length ? 'No other eligible player to draw' : 'No eligible players to auction'), { status: 409 });
-      state = { auctionStarted: true, revision: randomUUID(), tournamentId, currentPlayerId: next.id, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
+      if (starting) state.manualAuction = command.manualAuction === true;
+      state = { auctionStarted: true, manualAuction: state.manualAuction, revision: randomUUID(), tournamentId, currentPlayerId: next.id, deadlineAt: lotDeadline(), currentBid: 0, leadingTeam: null, bidsHistory: [] };
       await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
       await client.query('COMMIT');
       publishAuctionUpdate(tournamentId);
@@ -76,13 +118,13 @@ const execute = async (tournamentId, command, userId) => {
     }
     // Selection only needs the target player's eligibility.
     if (command.action === 'SELECT') {
-      const changed = command.playerId !== state.currentPlayerId || (!state.currentBid && !state.deadlineAt);
+      const changed = command.playerId !== state.currentPlayerId || (!state.currentBid && !state.deadlineAt && !state.manualAuction);
       if (changed) {
         if (state.currentBid > 0) throw Object.assign(new Error('Finish or undo the current bidding before switching players or starting another round'), { status: 409 });
         const selected = await client.query("SELECT data->>'status' AS status, data->>'approvalStatus' AS approval FROM players WHERE tournament_id=$1 AND id=$2", [tournamentId, command.playerId]);
         const player = selected.rows[0];
         if (!player || !['AVAILABLE', 'IN_AUCTION'].includes(player.status) || (player.approval && player.approval !== 'APPROVED')) throw Object.assign(new Error('Player is not available for auction'), { status: 409 });
-        state = { ...(command.playerId === state.currentPlayerId ? { playerBonuses: state.playerBonuses } : {}), auctionStarted: true, revision: randomUUID(), tournamentId, currentPlayerId: command.playerId, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
+        state = { ...(command.playerId === state.currentPlayerId ? { playerBonuses: state.playerBonuses } : {}), auctionStarted: true, manualAuction: state.manualAuction, revision: randomUUID(), tournamentId, currentPlayerId: command.playerId, deadlineAt: lotDeadline(), currentBid: 0, leadingTeam: null, bidsHistory: [] };
         await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
       }
       await client.query('COMMIT');
@@ -147,7 +189,7 @@ const execute = async (tournamentId, command, userId) => {
         return { ...p, originalBasePrice, originalCategory, status: 'AVAILABLE', category: 'ACCELERATED', basePrice: Math.max(0, Math.round(basePrice * (1 - discount / 100))) };
       });
       await patchAuctionPlayers(client, tournamentId, players.filter(p => recalledIds.has(p.id)));
-      state = { auctionStarted: true, currentPlayerId: draw(recalled).id, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
+      state = { auctionStarted: true, manualAuction: state.manualAuction, currentPlayerId: draw(recalled).id, deadlineAt: lotDeadline(), currentBid: 0, leadingTeam: null, bidsHistory: [] };
     } else if (body.action === 'REVERSE_SALE') {
       const player = players.find(p => p.id === body.soldPlayerId);
       if (!player || player.status !== 'SOLD' || player.soldToTeamId !== body.teamId || player.soldPrice !== body.amount) fail('Sale changed. Review the player before correcting it.');
@@ -199,7 +241,7 @@ const execute = async (tournamentId, command, userId) => {
           const record = { id: batch ? entry.id : randomUUID(), playerId: player.id, teamId: team.id, teamName: team.name, amount, timestamp: Date.now() };
           state = { ...state, currentBid: amount, leadingTeam: team, bidsHistory: [record, ...(state.bidsHistory || [])] };
         }
-        state.deadlineAt = deadline(timerSeconds);
+        state.deadlineAt = lotDeadline();
       } else if (body.action === 'SOLD' || body.action === 'UNSOLD') {
         const eventId = randomUUID();
         if (body.action === 'SOLD') {
@@ -224,7 +266,7 @@ const execute = async (tournamentId, command, userId) => {
         }
         const lastEvent = { id: eventId, type: body.action, player, team: state.leadingTeam, price: state.currentBid, timestamp: Date.now() };
         const next = draw(players.filter(eligible));
-        state = { auctionStarted: true, currentPlayerId: next?.id || '', currentBid: 0, leadingTeam: null, bidsHistory: [], lastEvent };
+        state = { auctionStarted: true, manualAuction: state.manualAuction, currentPlayerId: next?.id || '', currentBid: 0, leadingTeam: null, bidsHistory: [], lastEvent };
       } else throw Object.assign(new Error('Unknown auction command'), { status: 400 });
     }
     state.revision = randomUUID();

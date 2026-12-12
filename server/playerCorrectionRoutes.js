@@ -144,7 +144,7 @@ app.post('/api/tournaments/:id/player-correction', requireUser, async (req, res)
       } else await client.query('UPDATE players SET data=$3 WHERE tournament_id=$1 AND id=$2', [req.params.id, playerId, result.player]);
     }
     // Remove stale bids and selection for the corrected player.
-    await client.query("UPDATE tournament_live_state SET data=(data - 'deadlineAt' - 'playerBonuses') || '{\"currentPlayerId\":\"\",\"currentBid\":0,\"leadingTeam\":null,\"bidsHistory\":[],\"lastEvent\":null}'::jsonb WHERE tournament_id=$1 AND data->>'currentPlayerId'=$2", [req.params.id, playerId]);
+    await client.query("UPDATE tournament_live_state SET data=(data - 'deadlineAt' - 'pausedRemainingMs' - 'playerBonuses') || '{\"currentPlayerId\":\"\",\"currentBid\":0,\"leadingTeam\":null,\"bidsHistory\":[],\"lastEvent\":null}'::jsonb WHERE tournament_id=$1 AND data->>'currentPlayerId'=$2", [req.params.id, playerId]);
     const live = await client.query('SELECT data FROM tournament_live_state WHERE tournament_id=$1', [req.params.id]);
     await client.query('COMMIT');
     res.set('Cache-Control', 'no-store');

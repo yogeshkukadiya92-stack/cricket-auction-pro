@@ -346,7 +346,7 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setLogoUrl('🏆')}
-                      className="absolute -top-2 -right-2 p-1 rounded-full bg-red-600 text-white shadow-md hover:bg-red-500 transition-colors"
+                      className="absolute -top-2 -right-2 p-1 rounded-full bg-red-600 text-[#fff] shadow-md hover:bg-red-500 transition-colors"
                       title="Remove uploaded image"
                     >
                       <Trash2 className="w-3 h-3" />

@@ -1,0 +1,87 @@
+/* The organizer portal owns the theme. Public links keep their broadcast palette. */
+[data-auction-theme]:not([data-auction-theme="dark"]) {
+  color-scheme: light;
+  --theme-line: 18 34 42;
+  --theme-ink: 19 32 43;
+  --theme-slate-50: 16 29 39;
+  --theme-slate-100: 26 42 54;
+  --theme-slate-200: 38 55 68;
+  --theme-slate-300: 53 69 81;
+  --theme-slate-400: 71 88 100;
+  --theme-slate-500: 82 99 111;
+  --theme-slate-600: 95 112 123;
+  --theme-slate-bg-700: var(--theme-surface-700);
+  --theme-slate-bg-800: var(--theme-surface-800);
+  --theme-slate-bg-900: var(--theme-surface-900);
+  --theme-slate-bg-950: var(--theme-surface-950);
+  --theme-warning-100: 94 50 4;
+  --theme-warning-200: 105 54 4;
+  --theme-warning-300: 115 61 5;
+  --theme-warning-400: 115 61 5;
+  --theme-warning-500: 115 61 5;
+  --theme-alert-surface-950: 255 231 180;
+  --theme-danger-200: 153 27 27;
+  --theme-danger-300: 159 28 40;
+  --theme-danger-400: 159 28 40;
+  --theme-success-200: 8 84 59;
+  --theme-success-300: 8 95 67;
+  --theme-success-400: 8 95 67;
+  --theme-info-300: 29 83 130;
+  accent-color: rgb(var(--theme-accent-text-400));
+}
+
+[data-auction-theme="chalk"] {
+  --theme-surface-950: 243 246 244;
+  --theme-surface-900: 255 255 255;
+  --theme-surface-850: 248 250 249;
+  --theme-surface-800: 236 242 238;
+  --theme-surface-700: 220 232 223;
+  --theme-accent-300: 213 242 194;
+  --theme-accent-400: 165 221 141;
+  --theme-accent-500: 187 232 165;
+  --theme-accent-600: 111 178 99;
+  --theme-accent-text-300: 34 98 50;
+  --theme-accent-text-400: 34 98 50;
+  --theme-accent-text-500: 34 98 50;
+  --theme-accent-text-600: 34 98 50;
+}
+
+[data-auction-theme="sky"] {
+  --theme-surface-950: 233 243 252;
+  --theme-surface-900: 250 253 255;
+  --theme-surface-850: 243 249 255;
+  --theme-surface-800: 224 238 251;
+  --theme-surface-700: 205 225 247;
+  --theme-accent-300: 211 234 255;
+  --theme-accent-400: 153 204 251;
+  --theme-accent-500: 178 219 255;
+  --theme-accent-600: 112 170 224;
+  --theme-accent-text-300: 30 81 137;
+  --theme-accent-text-400: 30 81 137;
+  --theme-accent-text-500: 30 81 137;
+  --theme-accent-text-600: 30 81 137;
+}
+
+[data-auction-theme="sand"] {
+  --theme-surface-950: 248 239 225;
+  --theme-surface-900: 255 252 245;
+  --theme-surface-850: 253 247 235;
+  --theme-surface-800: 246 233 210;
+  --theme-surface-700: 231 211 178;
+  --theme-accent-300: 253 232 193;
+  --theme-accent-400: 250 196 115;
+  --theme-accent-500: 255 214 150;
+  --theme-accent-600: 211 150 62;
+  --theme-accent-text-300: 117 62 14;
+  --theme-accent-text-400: 117 62 14;
+  --theme-accent-text-500: 117 62 14;
+  --theme-accent-text-600: 117 62 14;
+}
+
+[data-auction-theme] :focus-visible {
+  outline-color: rgb(var(--theme-accent-text-400, 217 255 79));
+}
+
+[data-auction-theme] ::-webkit-scrollbar-track { background: rgb(var(--theme-surface-900, 12 18 14)); }
+[data-auction-theme] ::-webkit-scrollbar-thumb { background: rgb(var(--theme-surface-700, 36 49 40)); }
+[data-auction-theme] ::-webkit-scrollbar-thumb:hover { background: rgb(var(--theme-accent-600, 163 204 0)); }

@@ -7,6 +7,24 @@ import { Tournament, User, ViewMode } from '../types';
 import { sounds } from '../soundEffects';
 import { TeamLogo } from './TeamLogo';
 
+const themes = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'chalk', label: 'Chalk Light' },
+  { id: 'sky', label: 'Sky Light' },
+  { id: 'sand', label: 'Sand Light' },
+] as const;
+type Theme = typeof themes[number]['id'];
+const themePreferenceKey = 'auction-pro-theme';
+
+function getThemePreference(): Theme {
+  try {
+    const saved = localStorage.getItem(themePreferenceKey);
+    return themes.find(theme => theme.id === saved)?.id ?? 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 interface NavItem { mode: ViewMode; label: string; icon: React.ElementType; external?: boolean }
 interface NavGroup { label?: string; items: NavItem[] }
 
@@ -61,6 +79,7 @@ function usePopover() {
 
 export function AppShell({ mode, onSelect, tournament, tournaments, user, onSelectTournament, onCreateTournament, onOpenBackup, onOpenWheel, onLogout, children }: AppShellProps) {
   const hasTournament = !!tournament.id;
+  const [theme, setTheme] = useState(getThemePreference);
   const [sound, setSound] = useState(sounds.enabled);
   const [sheet, setSheet] = useState(false);
   const sheetRef = useRef<HTMLDialogElement>(null);
@@ -78,6 +97,11 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
   const account = usePopover();
 
   const go = (next: ViewMode) => { sounds.playTick(); setSheet(false); onSelect(next); window.scrollTo({ top: 0 }); };
+  const changeTheme = (selected: Theme) => {
+    setTheme(selected);
+    try { localStorage.setItem(themePreferenceKey, selected); }
+    catch { /* The selected theme still applies for this session. */ }
+  };
   const toggleSound = () => { sounds.enabled = !sound; setSound(!sound); };
   const fullscreen = () => {
     const change = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
@@ -90,6 +114,12 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
       <span className="block text-sm font-bold text-white truncate">{user.name}</span>
       <span className="block text-xs text-slate-400 truncate">{user.email}</span>
     </p>
+    <label className="block px-3 py-2 text-xs font-bold text-slate-300">
+      Theme
+      <select className="field mt-1" value={theme} onChange={event => changeTheme(event.target.value as Theme)}>
+        {themes.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+      </select>
+    </label>
     <MenuRow icon={UserRound} label="My profile" onClick={() => { account.setOpen(false); go('ORGANIZER_PROFILE'); }} />
     <MenuRow icon={Trophy} label="All tournaments" onClick={() => { account.setOpen(false); go('TOURNAMENTS'); }} />
     <MenuRow icon={Database} label="Backup & restore" onClick={() => { account.setOpen(false); onOpenBackup(); }} />
@@ -97,7 +127,7 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
     <MenuRow icon={LogOut} label="Sign out" danger onClick={() => { account.setOpen(false); onLogout(); }} />
   </>;
 
-  return <div className={`min-h-screen bg-obsidian-950 text-slate-100 ${mode === 'STAGE' ? 'stage-mode' : ''}`}>
+  return <div data-auction-theme={theme} className={`min-h-screen bg-obsidian-950 text-slate-100 ${mode === 'STAGE' ? 'stage-mode' : ''}`}>
     {/* Desktop rail */}
     <aside className={`app-rail hidden md:flex fixed inset-y-0 left-0 z-40 flex-col border-r border-white/10 bg-obsidian-900 ${compactRail ? 'w-16' : 'w-16 xl:w-56'}`}>
       <button onClick={() => go(hasTournament ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS')} className="h-16 shrink-0 flex items-center gap-2.5 px-4 border-b border-white/10 text-left" aria-label="Go to home">

@@ -123,7 +123,7 @@ export const PlayerCard3D: React.FC<PlayerCard3DProps> = ({ player, isBigStage =
           />
           {showUnsold && (
             <div role="status" className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-black/35">
-              <span className="cap-stamp rounded-xl border-4 border-red-500 bg-black/75 px-4 py-1 font-display text-4xl font-black text-red-400">UNSOLD</span>
+              <span className="cap-stamp rounded-xl border-4 border-red-500 bg-black/75 px-4 py-1 font-display text-4xl font-black text-[#f87171]">UNSOLD</span>
             </div>
           )}
         </div>

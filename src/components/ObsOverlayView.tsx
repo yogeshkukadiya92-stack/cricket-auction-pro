@@ -3,13 +3,12 @@ import { formatAuctionPrice } from '../utils/currency';
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { Player, Team, BidRecord } from '../types';
-import { useAuctionCountdown } from '../utils/useAuctionCountdown';
-import { Timer, Flame, CheckCircle2 } from 'lucide-react';
+import { Flame, CheckCircle2 } from 'lucide-react';
 import { TeamLogo, isImageLogo } from './TeamLogo';
 
 interface ObsOverlayViewProps {
-  deadlineAt?: number | null;
   currency?: import('../types').CurrencyType;
+  paused?: boolean;
   currentPlayer: Player | null;
   currentBid: number;
   leadingTeam: Team | null;
@@ -20,8 +19,8 @@ interface ObsOverlayViewProps {
 }
 
 export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
-  deadlineAt,
   currency = 'INR',
+  paused,
   currentPlayer,
   currentBid,
   leadingTeam,
@@ -29,7 +28,6 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   isUnsold,
   lastSoldInfo,
 }) => {
-  const timeLeft = useAuctionCountdown(currentBid > 0 && !isSold && !isUnsold ? deadlineAt : null);
 
   // Confetti trigger
   useEffect(() => {
@@ -69,11 +67,11 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
               </span>
             </div>
 
-            {/* Countdown Badge */}
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-mono">
-              <Timer className="w-3.5 h-3.5 text-gold-400" />
-              <span>{timeLeft === null ? (isSold ? 'Sold' : isUnsold ? 'Unsold' : 'Waiting for first bid') : `${timeLeft}s`}</span>
-            </div>
+            {(paused || isSold || isUnsold || !currentBid) && (
+              <span className="px-3 py-1 rounded-full bg-white/10 text-white text-xs">
+                {paused ? 'Auction paused' : isSold ? 'Sold' : isUnsold ? 'Unsold' : 'Waiting for first bid'}
+              </span>
+            )}
           </div>
 
           {/* Lower Third Main Row */}

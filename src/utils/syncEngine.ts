@@ -1,6 +1,7 @@
 import { Player, Team, BidRecord, Tournament } from '../types';
 
 export type SyncAction =
+  | { type: 'AUCTION_CHANGED' }
   | { type: 'BID_PLACED'; payload: { team: Team; amount: number; record: BidRecord } }
   | { type: 'HAMMER_SOLD'; payload: { player: Player; team: Team; price: number } }
   | { type: 'MARK_UNSOLD'; payload: { player: Player } }

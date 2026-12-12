@@ -6,6 +6,15 @@ const turquoise = {
   600: '#259B84', 700: '#1E7A69', 800: '#1A5F53', 900: '#164C43', 950: '#0B2C27',
 };
 
+const themed = (name, fallback) => {
+  const rgb = fallback.match(/../g).map(channel => parseInt(channel, 16)).join(' ');
+  return `rgb(var(--theme-${name}, ${rgb}) / <alpha-value>)`;
+};
+const shades = (name, colors) => Object.fromEntries(
+  Object.entries(colors).map(([shade, hex]) => [shade, themed(`${name}-${shade}`, hex)]),
+);
+const line = themed('line', 'FFFFFF');
+
 export default {
   content: [
     "./index.html",
@@ -15,33 +24,17 @@ export default {
   theme: {
     extend: {
       colors: {
-        obsidian: {
-          950: '#070B08',
-          900: '#0C120E',
-          850: '#111914',
-          800: '#18221B',
-          700: '#243128',
-        },
+        obsidian: shades('surface', {
+          950: '070B08', 900: '0C120E', 850: '111914', 800: '18221B', 700: '243128',
+        }),
         gold: {
-          300: '#E6FF85',
-          400: '#D9FF4F',
-          500: '#C8F31D',
-          600: '#A3CC00',
+          ...shades('accent', { 300: 'E6FF85', 400: 'D9FF4F', 500: 'C8F31D', 600: 'A3CC00' }),
           glow: 'rgba(200, 243, 29, 0.35)',
         },
-        slate: {
-          50: '#F6F6EE',
-          100: '#ECECE2',
-          200: '#DADBCE',
-          300: '#BDC0B2',
-          400: '#9CA192',
-          500: '#7F8578',
-          600: '#555C50',
-          700: '#3A4238',
-          800: '#252C26',
-          900: '#161C17',
-          950: '#0C110D',
-        },
+        slate: shades('slate', {
+          50: 'F6F6EE', 100: 'ECECE2', 200: 'DADBCE', 300: 'BDC0B2', 400: '9CA192', 500: '7F8578',
+          600: '555C50', 700: '3A4238', 800: '252C26', 900: '161C17', 950: '0C110D',
+        }),
         cyan: turquoise,
         blue: turquoise,
         indigo: turquoise,
@@ -53,6 +46,28 @@ export default {
           purple: '#7BE0C8',
         },
       },
+      textColor: {
+        white: themed('ink', 'FFFFFF'),
+        gold: shades('accent-text', { 300: 'E6FF85', 400: 'D9FF4F', 500: 'C8F31D', 600: 'A3CC00' }),
+        amber: shades('warning', { 100: 'FEF3C7', 200: 'FDE68A', 300: 'FCD34D', 400: 'FBBF24', 500: 'F59E0B' }),
+        red: shades('danger', { 200: 'FECACA', 300: 'FCA5A5', 400: 'F87171' }),
+        rose: shades('danger', { 300: 'FDA4AF', 400: 'FB7185' }),
+        emerald: shades('success', { 200: 'A7F3D0', 300: '6EE7B7', 400: '34D399' }),
+        sky: shades('info', { 300: '7DD3FC' }),
+      },
+      backgroundColor: {
+        white: ({ opacityValue, opacityVariable }) => opacityVariable || opacityValue === '1'
+          ? `rgb(255 255 255 / ${opacityValue || 1})`
+          : `rgb(var(--theme-line, 255 255 255) / ${opacityValue || 1})`,
+        slate: Object.fromEntries(
+          Object.entries({ 700: '3A4238', 800: '252C26', 900: '161C17', 950: '0C110D' })
+            .map(([shade, hex]) => [shade, themed(`slate-bg-${shade}`, hex)]),
+        ),
+        amber: shades('alert-surface', { 950: '451A03' }),
+      },
+      borderColor: { white: line },
+      ringColor: { white: line },
+      divideColor: { white: line },
       fontFamily: {
         sans: ['Anek Gujarati', 'system-ui', '-apple-system', 'sans-serif'],
         display: ['Anek Gujarati', 'system-ui', '-apple-system', 'sans-serif'],

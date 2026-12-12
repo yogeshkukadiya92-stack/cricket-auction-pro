@@ -4,6 +4,7 @@ import { requestJson } from '../shared/requestJson.js'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { lazyWithRecovery } from './utils/lazyWithRecovery'
 import './index.css'
+import './auctionThemes.css'
 
 const params = new URLSearchParams(window.location.search);
 const tournamentId = params.get('tournamentId');
