@@ -897,9 +897,9 @@ function AppContent() {
     });
   };
 
-  const handleUpdateTournament = (updated: Tournament) => {
-    if (updated.id === activeTournamentId && updated.rules) setRules(updated.rules);
-    dbService.queueSync({ tournament: updated, ...(updated.rules ? { rules: updated.rules, tournamentId: updated.id } : {}) });
+  const handleUpdateTournament = (updated: Tournament, syncRules = true) => {
+    if (syncRules && updated.id === activeTournamentId && updated.rules) setRules(updated.rules);
+    dbService.queueSync({ tournament: updated, ...(syncRules && updated.rules ? { rules: updated.rules, tournamentId: updated.id } : {}) });
     setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     syncEngine.broadcast({
       type: 'TOURNAMENT_UPDATED',
@@ -1209,6 +1209,8 @@ function AppContent() {
 
         {viewMode === 'STAGE' && !showAuctionWelcome && (
           <StageView
+            stageShortcuts={tournament.stageShortcuts}
+            onSaveStageShortcuts={stageShortcuts => handleUpdateTournament({ ...tournament, stageShortcuts }, false)}
             paused={auctionPaused}
             manualAuction={manualAuction}
             playerBonuses={playerBonuses}

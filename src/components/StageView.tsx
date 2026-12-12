@@ -1,19 +1,24 @@
 import { playerDisplayName } from '../../shared/playerNumber.js';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Check, Copy, ListChecks, Maximize2 } from 'lucide-react';
-import { AuctionRules, BidRecord, CurrencyType, Player, PlayerBonus, Team } from '../types';
+import { Ban, Check, Copy, Gavel, ListChecks, Maximize2, SkipForward, Undo2 } from 'lucide-react';
+import { AuctionRules, BidRecord, CurrencyType, Player, PlayerBonus, StageShortcuts, Team } from '../types';
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
-import { copyText, publicLink } from '../ui/kit';
+import { ask, copyText, publicLink } from '../ui/kit';
 import { isAuctionHistoryHidden, PlayerAuctionHistory, PlayerHistoryToggle } from './PlayerAuctionHistory';
 import { PlayerCard3D } from './PlayerCard3D';
 import { StageAuctionSummary, type CorrectUnsoldPlayer } from './StageAuctionSummary';
 import { StageBidControls } from './StageBidControls';
+import { StagePlayerSearch } from './StagePlayerSearch';
+import { StageShortcutSettings, defaultStageShortcuts } from './StageShortcutSettings';
+import { StageTeamBalance } from './StageTeamBalance';
 import { TeamLogo } from './TeamLogo';
 
 interface StageViewProps {
   tournamentName?: string;
+  stageShortcuts?: StageShortcuts;
+  onSaveStageShortcuts?: (shortcuts: StageShortcuts) => void;
   tournamentId?: string;
   paused?: boolean;
   manualAuction?: boolean;
@@ -51,7 +56,7 @@ const stageRoleLabels: Record<Player['role'], string> = {
 
 
 export const StageView: React.FC<StageViewProps> = ({
-  tournamentName = 'Live Auction', tournamentId, paused, manualAuction, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
+  stageShortcuts, onSaveStageShortcuts, tournamentName = 'Live Auction', tournamentId, paused, manualAuction, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
   isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onCorrectUnsold, onNextPlayer, onSelectPlayer, onSetHistoryHidden,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -65,14 +70,44 @@ export const StageView: React.FC<StageViewProps> = ({
     confetti({ particleCount: 36, angle: 120, spread: 55, origin: { x: 1 }, colors, disableForReducedMotion: true });
   }, [isSold, lastSoldInfo]);
 
+  const stageRef = useRef<HTMLDivElement>(null);
+  const shortcuts = { ...defaultStageShortcuts, ...stageShortcuts };
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const key = event.key.toUpperCase();
+      if (!/^[A-Z0-9]$/.test(key)) return;
+
+      const target = event.target;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]')) return;
+
+      const buttons = stageRef.current?.querySelectorAll<HTMLButtonElement>(`button[aria-keyshortcuts="${key}"]`);
+      if (buttons?.length !== 1 || buttons[0].disabled) return;
+      event.preventDefault();
+      buttons[0].click();
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
+
   const soldCount = allPlayers.filter((p) => p.status === 'SOLD').length;
 
   if (summaryOpen) return <StageAuctionSummary players={allPlayers} teams={allTeams} tournamentName={tournamentName} currency={currency} busy={auctionBusy} onReverseSale={onReverseSale} onCorrectUnsold={onCorrectUnsold} onBack={() => setSummaryOpen(false)} />;
 
-  const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} tournamentId={tournamentId} onSelectPlayer={onSelectPlayer} teams={allTeams} players={allPlayers} playerBonuses={playerBonuses} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy} onBid={onPlaceBid} onSold={onSold} onUnsold={onUnsold} onUndo={onUndoBid} onNext={onNextPlayer} /> : null;
+  const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} teams={allTeams} players={allPlayers} playerBonuses={playerBonuses} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy} onBid={onPlaceBid} shortcuts={shortcuts} /> : null;
 
   const toolbar = <div className="stage-share flex flex-wrap items-center justify-end gap-2">
     <button onClick={() => setSummaryOpen(true)} className="btn btn-ghost"><ListChecks className="w-4 h-4" />{soldCount}/{allPlayers.length} sold</button>
+    {controls && tournamentId && onSelectPlayer && <StagePlayerSearch key={tournamentId} tournamentId={tournamentId} players={allPlayers} currentPlayer={currentPlayer} currentBid={currentBid} busy={auctionBusy} currency={rules?.currency ?? currency} onSelectPlayer={onSelectPlayer} />}
+    {rules && <StageTeamBalance teams={allTeams} players={allPlayers} rules={rules} currentPlayer={currentPlayer} playerBonuses={playerBonuses} />}
+    {controls && onSaveStageShortcuts && <StageShortcutSettings key={tournamentId} teams={allTeams} shortcuts={shortcuts} onSave={onSaveStageShortcuts} />}
+    {controls && (onUndoBid || onUnsold || onNextPlayer || onSold) && <div role="group" aria-label="Auction actions" className="flex flex-wrap items-center gap-1.5 [&>.btn]:px-2.5">
+      {onUndoBid && <button type="button" aria-label="Undo" aria-keyshortcuts={shortcuts.undo || undefined} title={shortcuts.undo ? `Undo (${shortcuts.undo})` : undefined} disabled={auctionBusy || !currentPlayer || currentBid <= 0} onClick={onUndoBid} className="btn btn-ghost"><Undo2 className="w-4 h-4" /><span className="hidden sm:inline">Undo</span>{shortcuts.undo && <kbd aria-hidden="true" className="hidden rounded border border-current px-1 text-[10px] xl:inline">{shortcuts.undo}</kbd>}</button>}
+      {onUnsold && <button type="button" aria-label="Unsold" aria-keyshortcuts={shortcuts.unsold || undefined} title={shortcuts.unsold ? `Unsold (${shortcuts.unsold})` : undefined} disabled={auctionBusy || !currentPlayer} onClick={async () => { if (!currentBid || await ask({ title: 'Mark unsold?', body: 'The current bids will be discarded.', confirmLabel: 'Mark unsold', danger: true })) onUnsold(); }} className="btn bg-red-500/15 border border-red-500/40 text-red-200"><Ban className="w-4 h-4" /><span className="hidden sm:inline">Unsold</span>{shortcuts.unsold && <kbd aria-hidden="true" className="hidden rounded border border-current px-1 text-[10px] xl:inline">{shortcuts.unsold}</kbd>}</button>}
+      {onNextPlayer && <button type="button" aria-label="Next" aria-keyshortcuts={shortcuts.next || undefined} title={shortcuts.next ? `Next (${shortcuts.next})` : undefined} disabled={auctionBusy || currentBid > 0} onClick={onNextPlayer} className="btn btn-ghost"><SkipForward className="w-4 h-4" /><span className="hidden sm:inline">Next</span>{shortcuts.next && <kbd aria-hidden="true" className="hidden rounded border border-current px-1 text-[10px] xl:inline">{shortcuts.next}</kbd>}</button>}
+      {onSold && <button type="button" aria-label="Sold" aria-keyshortcuts={shortcuts.sold || undefined} title={shortcuts.sold ? `Sold (${shortcuts.sold})` : undefined} disabled={auctionBusy || !currentPlayer || !leadingTeam || currentBid <= 0} onClick={onSold} className="btn bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold disabled:bg-white/5 disabled:text-slate-500"><Gavel className="w-4 h-4" />Sold{shortcuts.sold && <kbd aria-hidden="true" className="hidden rounded border border-current px-1 text-[10px] xl:inline">{shortcuts.sold}</kbd>}</button>}
+    </div>}
     {tournamentId && <button onClick={async () => { if (await copyText(publicLink('summary', tournamentId), 'Public live link copied')) { setCopied(true); window.setTimeout(() => setCopied(false), 1800); } }} className="btn btn-ghost">{copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}Public link</button>}
     <button onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); }} className="btn btn-primary"><Maximize2 className="w-4 h-4" />Full screen</button>
   </div>;
@@ -86,7 +121,7 @@ export const StageView: React.FC<StageViewProps> = ({
       </p>;
 
   if (!currentPlayer) {
-    return <div className="auction-stage">
+    return <div ref={stageRef} className="auction-stage">
       {toolbar}
       {result}
       <div className="stage-main panel pitch-stripes min-h-[40vh] grid place-items-center p-8 text-center">
@@ -102,7 +137,7 @@ export const StageView: React.FC<StageViewProps> = ({
   const historyPlayer = allPlayers.find(player => player.id === currentPlayer.id) ?? currentPlayer;
   const historyHidden = isAuctionHistoryHidden(historyPlayer, tournamentId);
   return (
-    <div className="auction-stage relative">
+    <div ref={stageRef} className="auction-stage relative">
       {toolbar}
       {result}
       <div className="stage-main panel pitch-stripes overflow-hidden grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">

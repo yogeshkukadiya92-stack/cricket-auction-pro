@@ -121,7 +121,10 @@ export interface BidRecord {
   timestamp: number;
 }
 
+export type StageShortcuts = Record<string, string>;
+
 export interface Tournament {
+  stageShortcuts?: StageShortcuts;
   rules?: AuctionRules;
   id: string;
   userId?: string;
