@@ -54,7 +54,7 @@ export const TeamPaddleView: React.FC<TeamPaddleViewProps> = ({ allTeams, curren
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-4xl font-extrabold leading-tight text-white break-words">{playerDisplayName(currentPlayer)}</h1>
             <p className="mt-1.5 text-sm text-slate-300">{currentBid > 0 ? <>Highest <strong className="text-white">{price(currentBid)}</strong>{leadingTeam ? ` · ${leadingTeam.shortCode || leadingTeam.name}` : ''}</> : <>Base <strong className="text-white">{price(currentPlayer.basePrice)}</strong></>}</p>
-            <PlayerAuctionHistory tournamentId={currentPlayer.tournamentId} playerId={currentPlayer.id} />
+            <PlayerAuctionHistory tournamentId={currentPlayer.tournamentId} playerId={currentPlayer.id} hidden={currentPlayer.auctionHistoryHidden} />
           </div>
         </section>
 

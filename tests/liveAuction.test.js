@@ -22,6 +22,9 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
       if(sql==='ROLLBACK'){({players,teams,state}=before);return{rows:[]};}
       if(sql.includes("data->'rules'"))return{rows:[{rules, base_price:tournamentBasePrice}]};
       if(sql.includes("AS approval FROM players"))return{rows:players.filter(p=>p.id===values[1]).map(p=>({status:p.status,approval:p.approvalStatus}))};
+      if(sql.startsWith('SELECT id FROM players'))return{rows:players
+        .filter(p=>['AVAILABLE','IN_AUCTION'].includes(p.status)&&(!p.approvalStatus||p.approvalStatus==='APPROVED'))
+        .map(p=>({id:p.id}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM players'))return{rows:players.map(data=>({data:structuredClone(data)}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.filter(team=>!values[1] || team.id===values[1]).map(data=>({data:structuredClone(data)}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM tournament_live_state'))return{rows:[{data:structuredClone(state)}]};
@@ -98,7 +101,7 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   await command('UNDO');
   assert.equal(state.currentBid, 100);
   assert.equal((await command('SOLD',{teamId:'k11',amount:100})).status,200);
-  assert.equal(teams[0].remainingPurse,900);assert.equal(players.find(p=>p.id==='p1').status,'SOLD');assert.equal(state.currentPlayerId,'p2','The next lot follows lot order');
+  assert.equal(teams[0].remainingPurse,900);assert.equal(players.find(p=>p.id==='p1').status,'SOLD');assert.equal(state.currentPlayerId,'p2','The only remaining eligible lot is selected');
   assert.equal((await command('SOLD',{playerId:'p1',teamId:'k11',amount:100})).status,409);assert.equal(teams[0].remainingPurse,900);
   const reverse = { soldPlayerId: 'p1', teamId: 'k11', amount: 100, newStatus: 'AVAILABLE' };
   assert.equal((await command('REVERSE_SALE', { ...reverse, amount: 200 })).status, 409);
@@ -191,5 +194,23 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   assert.equal((await command('REVERSE_SALE', { ...reverse, amount: 1200 })).status, 200);
   assert.equal(teams[0].remainingPurse, 1050);
   assert.equal(players.find(p => p.id === 'p1').saleBonus, undefined);
+
+  await command('RESET');
+  assert.equal(state.currentPlayerId, '');
+  assert.equal(state.auctionStarted, undefined);
+  state.currentPlayerId = 'p1'; // A legacy staged lot with no bids or timer.
+  players.push({ id: 'pending', status: 'AVAILABLE', approvalStatus: 'PENDING' });
+  assert.equal((await command('START')).status, 200);
+  assert.equal(state.auctionStarted, true);
+  assert.equal(state.currentPlayerId, 'p2');
+  const startedRevision = state.revision;
+  assert.equal((await command('START')).status, 200);
+  assert.equal(state.revision, startedRevision, 'Retrying Start keeps the running lot');
+  assert.equal((await command('DRAW', { playerId: 'p1' })).status, 409, 'Stale desks cannot skip the current lot');
+  assert.equal((await command('DRAW')).status, 200);
+  assert.equal(state.currentPlayerId, 'p1');
+  assert.equal((await command('UNSOLD')).status, 200);
+  assert.equal(state.currentPlayerId, 'p2');
+  assert.equal((await command('DRAW')).status, 409, 'Draw cannot repeat the current lot or select ineligible players');
 
 });

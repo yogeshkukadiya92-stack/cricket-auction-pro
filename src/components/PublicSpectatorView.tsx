@@ -227,9 +227,9 @@ export const PublicSpectatorView: React.FC<PublicSpectatorViewProps> = ({
             <input aria-label="Search players" placeholder="Name or player #" value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 mb-4 text-white" />
             {detailPlayers.length === 0 ? <p role="status" className="text-slate-400 py-6 text-center">No players found in this category.</p> : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {detailPlayers.map(player => (
+                {detailPlayers.map((player, index) => (
                   <div key={player.id} className="flex gap-3 p-3 bg-slate-950 rounded-xl border border-slate-800">
-                    <img loading="lazy" decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} className="w-16 h-20 rounded-lg object-cover shrink-0" />
+                    <img loading={index < 5 ? 'eager' : 'lazy'} fetchPriority={index < 5 ? 'high' : 'low'} decoding="async" src={player.photoUrl || '/player-placeholder.svg'} alt={player.name} className="w-16 h-20 rounded-lg object-cover shrink-0" />
                     <div className="min-w-0 text-sm">
                       <h3 className="font-bold text-white break-words">{playerDisplayName(player)}</h3>
                       <p className="text-xs text-slate-400 capitalize">{player.role.replace(/_/g, ' ').toLowerCase()}</p>

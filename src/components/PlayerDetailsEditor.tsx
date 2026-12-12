@@ -3,7 +3,7 @@ import type { Player } from '../types';
 import { notify } from '../ui/kit';
 import { processUploadedImage } from '../utils/imageUtils';
 
-export type PlayerDetailsChanges = Partial<Pick<Player, 'name' | 'mobile' | 'lotOrder' | 'photoUrl'>>;
+export type PlayerDetailsChanges = Partial<Pick<Player, 'name' | 'mobile' | 'lotOrder' | 'photoUrl' | 'auctionHistoryHidden'>>;
 
 export function PlayerDetailsEditor({ player, onSave }: {
   player: Player;

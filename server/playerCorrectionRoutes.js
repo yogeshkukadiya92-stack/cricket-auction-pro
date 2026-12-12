@@ -11,7 +11,7 @@ import { decodeDataImage } from '../shared/playerAccess.js';
 export function registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate = () => {} }) {
 app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (req, res) => {
   const { id, playerId } = req.params;
-  const { name, mobile, lotOrder, photoUrl } = req.body || {};
+  const { name, mobile, lotOrder, photoUrl, auctionHistoryHidden } = req.body || {};
   const changes = {};
   if (name !== undefined) {
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
@@ -31,6 +31,10 @@ app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (
       return res.status(400).json({ error: 'Enter a positive whole number for the player number.' });
     }
     changes.lotOrder = lotOrder;
+  }
+  if (auctionHistoryHidden !== undefined) {
+    if (typeof auctionHistoryHidden !== 'boolean') return res.status(400).json({ error: 'Invalid auction history visibility.' });
+    changes.auctionHistoryHidden = auctionHistoryHidden;
   }
   if (photoUrl !== undefined) {
     try {
@@ -68,8 +72,8 @@ app.patch('/api/tournaments/:id/players/:playerId/details', requireUser, async (
     await client.query('COMMIT');
     if (changes.photoUrl) {
       changes.photoUrl = recordMediaPath('players', { tournamentId: id, id: playerId, photoRevision: changes.photoRevision }, 'photoUrl');
-      publishAuctionUpdate(id);
     }
+    if (changes.photoUrl || changes.auctionHistoryHidden !== undefined) publishAuctionUpdate(id);
     res.set('Cache-Control', 'no-store').json({ changes });
   } catch (error) {
     await client.query('ROLLBACK');

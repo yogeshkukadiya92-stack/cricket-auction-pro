@@ -184,7 +184,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
             <div className="mt-2 flex items-center gap-2 min-h-8">
               {leadingTeam ? <><TeamLogo logo={leadingTeam.logo} name={leadingTeam.name} className="w-7 h-7 text-xl" /><span className="font-extrabold text-white truncate">{leadingTeam.name}</span></> : <span className="text-sm font-semibold text-slate-400">No bids yet</span>}
             </div>
-            <PlayerAuctionHistory tournamentId={currentPlayer.tournamentId} playerId={currentPlayer.id} />
+            <PlayerAuctionHistory tournamentId={currentPlayer.tournamentId} playerId={currentPlayer.id} hidden={currentPlayer.auctionHistoryHidden} />
           </div>
         </section>
 

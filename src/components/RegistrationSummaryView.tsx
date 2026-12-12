@@ -92,20 +92,17 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(0);
-  const [pageInfo, setPageInfo] = useState<{ hasMore: boolean; matched: number; stats: any } | null>(null);
-  const [loadedPage, setLoadedPage] = useState(-1);
+  const [directoryStats, setDirectoryStats] = useState<{ total: number; batsmen: number; bowlers: number; allRounders: number; keepers: number } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   useEffect(() => {
     const nextQuery = search.trim();
     if (nextQuery === query) return;
     const timer = setTimeout(() => {
       setQuery(nextQuery);
-      setPage(0);
     }, 250);
     return () => clearTimeout(timer);
   }, [search, query]);
   const [selectedRole, setSelectedRole] = useState<string>('ALL');
-  useEffect(() => setPage(0), [selectedRole]);
   const [selectedPlayer, setSelectedPlayer] = useState<PublicPlayerInfo | null>(null);
   useEffect(() => {
     if (!selectedPlayer) return;
@@ -126,62 +123,94 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
-    let isMounted = true;
-    const poll = createJsonPoller();
+    if (!tournamentId) {
+      const fallback = fallbackTournaments[0];
+      if (fallback) {
+        setTournament(fallback);
+        setPlayers(fallbackPlayers.filter(p => p.tournamentId === fallback.id));
+      } else setError('Tournament ID is required in link.');
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const options = { cache: 'no-store' as const, signal: controller.signal };
+    const path = `/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory`;
+    const filters = { q: query, role: selectedRole === 'ALL' ? '' : selectedRole };
+    type DirectoryPage = {
+      success: boolean;
+      tournament: PublicTournamentInfo;
+      players: PublicPlayerInfo[];
+      hasMore?: boolean;
+      stats?: NonNullable<typeof directoryStats>;
+    };
+    const pages = new Map<number, { poll: ReturnType<typeof createJsonPoller>; data?: DirectoryPage }>();
     let inFlight = false;
-    let controller: AbortController | undefined;
-    const fetchPublicData = async () => {
-      if (inFlight) return;
-      if (!tournamentId) {
-        const fallback = fallbackTournaments[0];
-        if (fallback) {
-          setTournament(fallback);
-          setPlayers(fallbackPlayers.filter(p => p.tournamentId === fallback.id));
-        } else setError('Tournament ID is required in link.');
-        setLoading(false);
-        return;
-      }
+    let initialized = false;
+    const validate = (data: DirectoryPage | null): DirectoryPage => {
+      if (!data?.success || !data.tournament || !Array.isArray(data.players)) throw new Error('Invalid directory response. Please retry.');
+      return data;
+    };
+    const showPlayers = (data: DirectoryPage, players: PublicPlayerInfo[]) => {
+      if (controller.signal.aborted) return;
+      setTournament(data.tournament);
+      setPlayers(players);
+      setLoading(false);
+      if (data.stats) setDirectoryStats(data.stats);
+    };
+    const refresh = async (initial = false) => {
+      if (inFlight || controller.signal.aborted) return;
       inFlight = true;
-      controller = new AbortController();
-      const requestController = controller;
-      const timeout = window.setTimeout(() => requestController.abort(), 20000);
+      if (initial) setLoadingMore(true);
       try {
-        const prefetched = page === 0 && !query && selectedRole === 'ALL' && retryKey === 0
-          ? startupRequest.current
-          : undefined;
-        const data = await (prefetched ?? poll(`/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory?${new URLSearchParams({ page: String(page), q: query, role: selectedRole === 'ALL' ? '' : selectedRole })}`, { cache: 'no-store', signal: requestController.signal }));
-        if (!data) return;
-        if (!data.success || !data.tournament || !Array.isArray(data.players)) throw new Error('Invalid directory response. Please retry.');
-        if (isMounted) {
-          setTournament(data.tournament);
-          setPlayers(data.players);
-          setPageInfo({ hasMore: data.hasMore, matched: data.matched, stats: data.stats });
-          setLoadedPage(page);
-          setError('');
-        }
-      } catch (err) {
-        if (isMounted) setError(requestController.signal.aborted
-          ? 'Loading took too long. Check your connection and retry.'
-          : (err as Error).message || 'Could not load players. Please retry.');
-      } finally {
-        window.clearTimeout(timeout);
-        inFlight = false;
-        if (isMounted) {
+        if (initial) {
+          const prefetched = !query && selectedRole === 'ALL' && retryKey === 0 ? startupRequest.current : undefined;
+          try {
+            const preview = validate(await (prefetched ?? createJsonPoller()(`${path}?${new URLSearchParams({ ...filters, preview: '1' })}`, options)));
+            // Leave the empty state to the full response so it never flashes during loading.
+            if (preview.players.length) showPlayers(preview, preview.players.slice(0, 5));
+          } catch { /* A failed preview should not prevent the full request. */ }
+          if (controller.signal.aborted) return;
           startupRequest.current = undefined;
+        }
+
+        const roster = new Map<string, PublicPlayerInfo>();
+        let firstPage: DirectoryPage | undefined;
+        for (let page = 0; page <= 10000 && !controller.signal.aborted; page++) {
+          const entry = pages.get(page) ?? { poll: createJsonPoller() };
+          const response = await entry.poll(`${path}?${new URLSearchParams({ ...filters, page: String(page), rowsOnly: page > 0 ? '1' : '0' })}`, options);
+          if (response) entry.data = validate(response);
+          const data = entry.data;
+          if (!data) throw new Error('Could not load players. Please retry.');
+          pages.set(page, entry);
+          if (page === 0) firstPage = data;
+          for (const player of data.players) roster.set(player.id, player);
+          if (firstPage && (!initialized || !data.hasMore)) showPlayers(firstPage, [...roster.values()]);
+          if (!data.hasMore) break;
+        }
+        initialized = true;
+        if (!controller.signal.aborted) setError('');
+      } catch (err) {
+        if (!controller.signal.aborted) setError((err as Error).message || 'Could not load players. Please retry.');
+      } finally {
+        inFlight = false;
+        if (!controller.signal.aborted) {
           setLoading(false);
+          setLoadingMore(false);
         }
       }
     };
-    void fetchPublicData();
+    setLoading(true);
+    setError('');
+    void refresh(true);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void fetchPublicData();
+      if (document.visibilityState === 'visible') void refresh();
     }, 12000);
     return () => {
-      isMounted = false;
-      controller?.abort();
+      controller.abort();
       window.clearInterval(timer);
     };
-  }, [tournamentId, fallbackTournaments, fallbackPlayers, retryKey, query, selectedRole, page]);
+  }, [tournamentId, fallbackTournaments, fallbackPlayers, retryKey, query, selectedRole]);
 
   // Filtered players
   const filteredPlayers = useMemo(() => {
@@ -203,7 +232,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
 
   // Statistics counters
   const statsCounts = useMemo(() => {
-    if (tournamentId && pageInfo?.stats) return pageInfo.stats;
+    if (tournamentId) return directoryStats ?? { total: '…', batsmen: '…', bowlers: '…', allRounders: '…', keepers: '…' };
     const total = players.length;
     const batsmen = players.filter((p) => p.role === 'BATSMAN').length;
     const bowlers = players.filter((p) => p.role === 'BOWLER').length;
@@ -212,7 +241,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
     const approved = players.filter((p) => p.approvalStatus === 'APPROVED').length;
     const pending = players.filter((p) => p.approvalStatus === 'PENDING').length;
     return { total, batsmen, bowlers, allRounders, keepers, approved, pending };
-  }, [players, pageInfo, tournamentId]);
+  }, [players, directoryStats, tournamentId]);
 
   const copyShareLink = async () => {
     try {
@@ -229,9 +258,9 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
 
   const getWhatsAppShareUrl = () => {
     const title = tournament?.name || 'Cricket Tournament';
-    const count = statsCounts.total;
+    const count = typeof statsCounts.total === 'number' ? `🔥 Total Registrations: *${statsCounts.total} Players*\n` : '';
     const url = typeof window !== 'undefined' ? window.location.href : '';
-    const text = `🏏 *${title} - Registered Players Directory*\n\n🔥 Total Registrations: *${count} Players*\nCheck the complete player list, photos & stats without login here:\n👉 ${url}`;
+    const text = `🏏 *${title} - Registered Players Directory*\n\n${count}Check the complete player list, photos & stats without login here:\n👉 ${url}`;
     return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
   };
 
@@ -473,7 +502,6 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
         )}
 
         {/* Players Grid */}
-        {tournamentId && pageInfo && <nav id="player-directory-pages" tabIndex={-1} aria-label="Player directory pages" className="flex justify-center items-center gap-5 my-4 text-sm"><button disabled={page === 0 || loadedPage !== page} onClick={() => setPage(p => p - 1)} className="underline disabled:opacity-40">Previous</button><span>Page {page + 1} · {pageInfo.matched} matching players</span><button disabled={!pageInfo.hasMore || loadedPage !== page} onClick={() => setPage(p => p + 1)} className="underline disabled:opacity-40">Next</button></nav>}
         {!loading && !error && filteredPlayers.length === 0 && (
           <div className="p-16 text-center space-y-4 rounded-3xl bg-white/[0.02] border border-white/5">
             <div className="w-16 h-16 rounded-2xl bg-white/5 mx-auto grid place-items-center text-3xl">🏏</div>
@@ -497,7 +525,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
 
         {!loading && filteredPlayers.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-            {filteredPlayers.map((player) => {
+            {filteredPlayers.map((player, index) => {
               const roleMeta = getRoleBadge(player.role);
               return (
                 <div
@@ -514,7 +542,8 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
                       <img decoding="async"
                         src={player.photoUrl}
                         alt={playerDisplayName(player)}
-                        loading="lazy"
+                        loading={index < 5 ? 'eager' : 'lazy'}
+                        fetchPriority={index < 5 ? 'high' : 'low'}
                         className="w-full h-full object-cover object-top transition-transform duration-500 "
                       />
                     ) : (
@@ -612,21 +641,7 @@ export const RegistrationSummaryView: React.FC<RegistrationSummaryViewProps> = (
           </div>
         )}
 
-        {tournamentId && pageInfo?.hasMore && filteredPlayers.length > 0 && (
-          <div className="flex justify-center my-5">
-            <button
-              type="button"
-              disabled={loadedPage !== page}
-              onClick={() => {
-                setPage(p => p + 1);
-                document.getElementById('player-directory-pages')?.focus();
-              }}
-              className="btn btn-ghost px-6"
-            >
-              Show More
-            </button>
-          </div>
-        )}
+        {loadingMore && !loading && <p role="status" className="my-5 text-center text-sm text-slate-400">Loading more players…</p>}
 
         {/* Bottom CTA for unregistered players */}
         {tournament?.registrationOpen !== false && tournament?.id && (

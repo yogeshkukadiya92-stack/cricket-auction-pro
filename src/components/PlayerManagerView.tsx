@@ -4,7 +4,7 @@ import { ask, copyText, Empty, Menu, notify, PageHead, publicLink } from '../ui/
 import { PlayerDetailsEditor, type PlayerDetailsChanges } from './PlayerDetailsEditor';
 import { BattingScoreEditor } from './BattingScoreEditor';
 import { PlayerRecycleBin } from './PlayerRecycleBin';
-import { PlayerAuctionHistory } from './PlayerAuctionHistory';
+import { isAuctionHistoryHidden, PlayerAuctionHistory, PlayerHistoryToggle } from './PlayerAuctionHistory';
 import { PlayerCorrections } from './PlayerCorrections';
 import { formatAuctionPrice } from '../utils/currency';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
@@ -362,12 +362,13 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
         </>} />
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3">
-          {filteredRows.slice(0, visibleCount).map(({ player, time, form, village }) => {
+          {filteredRows.slice(0, visibleCount).map(({ player, time, form, village }, index) => {
             const submittedAt = formatSubmission(time);
+            const historyHidden = isAuctionHistoryHidden(player, tournamentId);
             const soldTeam = teams.find((team) => team.id === player.soldToTeamId);
             return <article key={player.id} className="tile flex flex-col">
               <div className="relative aspect-[4/3] overflow-hidden bg-obsidian-950">
-                <img decoding="async" loading="lazy" src={player.photoUrl || '/player-placeholder.svg'} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                <img decoding="async" loading={index < 5 ? 'eager' : 'lazy'} fetchPriority={index < 5 ? 'high' : 'low'} src={player.photoUrl || '/player-placeholder.svg'} alt="" className="absolute inset-0 w-full h-full object-cover" />
                 <span className="absolute top-1.5 left-1.5 rounded-md bg-obsidian-950/85 px-1.5 py-0.5 caption text-[11px] font-extrabold text-white">{player.category === 'MARQUEE' ? '★ ' : ''}#{player.lotOrder}</span>
                 {player.status !== 'AVAILABLE' && <span className={`absolute top-1.5 right-1.5 rounded-md px-1.5 py-0.5 caption text-[11px] font-extrabold ${player.status === 'SOLD' ? 'bg-emerald-500 text-black' : player.status === 'UNSOLD' ? 'bg-red-500 text-white' : 'bg-gold-500 text-black'}`}>{player.status === 'SOLD' ? 'Sold' : player.status === 'UNSOLD' ? 'Unsold' : 'On block'}</span>}
               </div>
@@ -392,6 +393,10 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                     <button disabled={!!deletingPlayer} onClick={() => void removePlayer(player.id)} aria-label={`Move ${player.name} to recycle bin`} title="Move to recycle bin" className="btn-icon w-8 h-8 hover:text-red-300"><Trash2 className="w-4 h-4" /></button>
                   </span>
                 </div>
+                <div className="mt-2">
+                  <PlayerHistoryToggle hidden={historyHidden} playerName={player.name}
+                    onChange={auctionHistoryHidden => onSaveDetails(player.id, { auctionHistoryHidden })} />
+                </div>
                 <PlayerDetailsEditor player={player} onSave={onSaveDetails} />
                 <BattingScoreEditor player={player} onSave={onSaveScore} />
                 {player.paymentStatus && player.paymentStatus !== 'EXEMPT' && player.paymentStatus !== 'VERIFIED' && !player.paymentScreenshotUrl && <p className="mt-1 caption text-[11px] font-bold text-amber-300">Fee pending</p>}
@@ -399,7 +404,7 @@ export const PlayerManagerView: React.FC<PlayerManagerViewProps> = ({
                   {[['Mobile', player.mobile], ['Email', player.email], ['City', player.city], ['Batting', player.battingStyle], ['Bowling', player.bowlingStyle], ['Matches', player.stats.matches], ['Runs', player.stats.runs], ['Wickets', player.stats.wickets], ['Strike rate', player.stats.strikeRate], ['Base price', formatPrice(player.basePrice)], ['UTR', player.paymentUtr]].filter(([, value]) => value !== undefined && value !== '').map(([label, value]) => <p key={String(label)} className="flex justify-between gap-2"><span className="text-slate-400">{label}</span><span className="font-semibold text-white text-right">{String(value)}</span></p>)}
                   {Object.entries(player.customData || {}).map(([key, value]) => <p key={key} className="flex justify-between gap-2"><span className="text-slate-400">{customFields.find(f => f.id === key)?.label || key}</span>{typeof value === 'string' && (value.startsWith('data:image/') || /^\/api\/tournaments\/.+\/media\/custom\//.test(value)) ? <a href={value} download={`${player.id}_${key}.png`} className="font-bold text-gold-400">Download</a> : <span className="font-semibold text-white text-right">{typeof value === 'object' ? JSON.stringify(value) : String(value ?? '')}</span>}</p>)}
                   {player.photoUrl && !player.photoUrl.includes('player-placeholder') && <a href={player.photoUrl} download={`${player.id}_player-photo`} className="block pt-1 font-bold text-gold-400">Download photo</a>}
-                  <PlayerAuctionHistory tournamentId={tournamentId} playerId={player.id} />
+                  <PlayerAuctionHistory tournamentId={tournamentId} playerId={player.id} hidden={historyHidden} />
                 </div>}
               </div>
             </article>;

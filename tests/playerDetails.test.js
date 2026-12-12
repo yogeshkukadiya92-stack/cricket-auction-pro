@@ -20,7 +20,9 @@ test('organizers can edit player details without changing the sale or registrati
   };
   const app = express();
   app.use(express.json());
+  const publishedUpdates = [];
   registerPlayerCorrectionRoutes(app, {
+    publishAuctionUpdate: id => publishedUpdates.push(id),
     pool: { connect: async () => ({ query, release() {} }) },
     requireUser: (req, res, next) => {
       if (!req.headers['x-user']) return res.sendStatus(401);
@@ -49,6 +51,14 @@ test('organizers can edit player details without changing the sale or registrati
     name: 'Ravi', mobile: '9876543218', lotOrder: 15, status: 'SOLD',
     soldPrice: 500, soldToTeamId: 'team-1', paymentStatus: 'VERIFIED', photoUrl: '/photo.png',
   });
+
+  assert.equal((await patch({ auctionHistoryHidden: 'true' })).status, 400);
+  assert.equal((await patch({ auctionHistoryHidden: true }, 'other')).status, 404);
+  assert.deepEqual(await (await patch({ auctionHistoryHidden: true })).json(), { changes: { auctionHistoryHidden: true } });
+  assert.equal(player.auctionHistoryHidden, true);
+  assert.deepEqual(await (await patch({ auctionHistoryHidden: false })).json(), { changes: { auctionHistoryHidden: false } });
+  assert.equal(player.auctionHistoryHidden, false);
+  assert.deepEqual(publishedUpdates, ['t1', 't1']);
 
   assert.equal((await patch({ photoUrl: 'data:image/png;base64,bm90IGFuIGltYWdl', name: 'Invalid update' })).status, 400);
   assert.equal(player.name, 'Ravi');

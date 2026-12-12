@@ -47,6 +47,18 @@ test('anonymous directory loads metadata separately from photos and keeps photos
   assert.equal(data.players[0].village, 'Babra');
   assert.equal(data.players[0].customData, undefined);
   assert.equal(data.players[0].approvalStatus, 'APPROVED');
+  const directory = `${base}/api/public/tournaments/t1/players-directory`;
+  queries.length = 0;
+  const preview = await (await fetch(`${directory}?preview=1`)).json();
+  assert.equal(preview.preview, true);
+  assert.equal(preview.stats, undefined);
+  assert.equal(queries.find(q => q.sql.includes('FROM players')).params[4], 5);
+  assert.ok(!queries.some(q => q.sql.includes('count(*)')));
+  queries.length = 0;
+  const nextPage = await (await fetch(`${directory}?page=1&rowsOnly=1`)).json();
+  assert.equal(nextPage.hasMore, false);
+  assert.deepEqual(queries.find(q => q.sql.includes('FROM players')).params.slice(4, 6), [49, 48]);
+  assert.ok(!queries.some(q => q.sql.includes('count(*)')));
   for (const imagePath of [data.players[0].photoUrl, data.tournament.logoUrl]) {
     const image = await fetch(`${base}${imagePath}`);
     assert.equal(image.status, 200);

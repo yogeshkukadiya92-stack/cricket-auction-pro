@@ -14,7 +14,7 @@ const Directory = lazyWithRecovery(() => import('./components/RegistrationSummar
   default: module.RegistrationSummaryPage,
 })));
 const initialRequest = publicDirectory
-  ? requestJson(`/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory`, { cache: 'no-store' }, 10000)
+  ? requestJson(`/api/public/tournaments/${encodeURIComponent(tournamentId)}/players-directory?preview=1`, { cache: 'no-store' }, 10000)
   : undefined;
 // The directory handles this error once its code finishes loading.
 void initialRequest?.catch(() => {});

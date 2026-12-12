@@ -1,3 +1,4 @@
+import type { PlayerDetailsChanges } from './components/PlayerDetailsEditor';
 import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { getBidBudget, withSlotReserve } from '../shared/auctionBudget.js';
 import { cacheSnapshot, loadSnapshot } from './services/auctionCache';
@@ -234,6 +235,7 @@ function AppContent() {
   const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
 
   // Live Auction State
+  const [auctionStarted, setAuctionStarted] = useState(false);
   const [currentPlayerId, setCurrentPlayerId] = useState<string>('');
   const [playerBonuses, setPlayerBonuses] = useState<PlayerBonus[]>([]);
   const [deadlineAt, setDeadlineAt] = useState<number | null>(null);
@@ -437,6 +439,7 @@ function AppContent() {
         state = { ...state, currentBid: latest.amount, leadingTeam: teams.find(team => team.id === latest.teamId),
           bidsHistory: [...pending].reverse().concat((state.bidsHistory || []).filter((bid: BidRecord) => !pending.some(item => item.id === bid.id))) };
       }
+      setAuctionStarted(Boolean(state.auctionStarted || state.deadlineAt || state.currentBid));
       setCurrentPlayerId(state.currentPlayerId || '');
       setCurrentBid(state.currentBid || 0);
       setDeadlineAt(state.deadlineAt ?? null);
@@ -569,17 +572,6 @@ function AppContent() {
       return basePrice === player.basePrice ? player : { ...player, basePrice };
     }), [players, tournament.id, tournament.defaultBasePrice]);
 
-  // Prepare the random draw while the current lot is on screen. Reuse the same
-  // candidate on click so its photo is already in the browser cache.
-  const nextDrawPlayer = useMemo(() => {
-    const available = activePlayers.filter(p => p.id !== currentPlayerId && (!p.approvalStatus || p.approvalStatus === 'APPROVED') && ['AVAILABLE', 'IN_AUCTION'].includes(p.status));
-    return available[Math.floor(Math.random() * available.length)];
-  }, [activePlayers, currentPlayerId]);
-  useEffect(() => {
-    if (!nextDrawPlayer?.photoUrl || !['STAGE', 'AUCTIONEER'].includes(viewMode)) return;
-    const image = new Image();
-    image.src = nextDrawPlayer.photoUrl;
-  }, [nextDrawPlayer?.photoUrl, viewMode]);
   const currentPlayer = activePlayers.find((p) => p.id === currentPlayerId) || null;
 
   const consumeAuctionEvent = (event: any) => {
@@ -612,6 +604,7 @@ function AppContent() {
       setLastSoldInfo(null);
       setUnsoldPlayer(null);
     }
+    setAuctionStarted(Boolean(state.auctionStarted || state.deadlineAt || state.currentBid));
     setCurrentPlayerId(state.currentPlayerId || '');
     setCurrentBid(state.currentBid || 0);
     setDeadlineAt(state.deadlineAt ?? null);
@@ -818,17 +811,26 @@ function AppContent() {
     };
   }, [viewMode, dataReady, activeTournamentId, loadedLiveTournamentId]);
 
-  // Random Draw
-  const handleRandomDraw = () => {
-    const unAuctioned = activePlayers.filter(
-      (p) => (!p.approvalStatus || p.approvalStatus === 'APPROVED') && (p.status === 'AVAILABLE' || p.status === 'IN_AUCTION')
-    );
-    if (unAuctioned.length === 0) {
-      notify('All players have been auctioned. See Squads for the results.');
-      return;
-    }
-    handleSelectPlayer(nextDrawPlayer || unAuctioned[0]);
+  const savePlayerDetails = async (id: string, changes: PlayerDetailsChanges) => {
+    await dbService.flushSync();
+    const response = await fetch(`/api/tournaments/${encodeURIComponent(tournament.id)}/players/${encodeURIComponent(id)}/details`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not save player details');
+    mutationRevision.current++;
+    const update = (p: Player) => p.tournamentId === tournament.id && p.id === id ? { ...p, ...data.changes } : p;
+    setPlayers(prev => {
+      serverPlayers.current = JSON.stringify(JSON.parse(serverPlayers.current || '[]').map(update));
+      return prev.map(update);
+    });
   };
+
+  const handleRandomDraw = () => { void runAuctionCommand('DRAW'); };
+  const auctionLoaded = liveReady && loadedLiveTournamentId === activeTournamentId;
+  const hasEligiblePlayers = activePlayers.some(p => (!p.approvalStatus || p.approvalStatus === 'APPROVED') &&
+    (p.status === 'AVAILABLE' || p.status === 'IN_AUCTION'));
+  const showAuctionWelcome = ['STAGE', 'AUCTIONEER'].includes(viewMode) && (!auctionLoaded || !auctionStarted);
 
   // Reset Auction for current tournament
   const handleResetAuction = () => { void runAuctionCommand('RESET'); };
@@ -1168,7 +1170,24 @@ function AppContent() {
           </>
         )}
 
-        {viewMode === 'STAGE' && (
+        {showAuctionWelcome && (
+          <section className="panel pitch-stripes grid min-h-[55vh] place-items-center px-6 py-12 text-center">
+            <div className="max-w-4xl">
+              <Trophy className="mx-auto mb-6 h-10 w-10 text-gold-400" aria-hidden="true" />
+              <h1 className="font-display text-[clamp(2rem,5vw,4.5rem)] font-black leading-tight text-white">
+                <span className="mb-3 block text-xl text-gold-400">Welcome to</span>
+                {tournament.name}
+              </h1>
+              <button className="btn btn-primary mt-8 px-8" disabled={!auctionLoaded || !hasEligiblePlayers || auctionBusy}
+                onClick={() => { void runAuctionCommand('START'); }}>
+                Start Auction
+              </button>
+              {auctionLoaded && !hasEligiblePlayers && <p className="mt-4 text-sm text-slate-300">No eligible players to auction.</p>}
+            </div>
+          </section>
+        )}
+
+        {viewMode === 'STAGE' && !showAuctionWelcome && (
           <StageView
             playerBonuses={playerBonuses}
             tournamentName={tournament.name}
@@ -1192,12 +1211,13 @@ function AppContent() {
             onUndoBid={handleUndoBid}
             onReverseSale={handleReverseSale}
             onCorrectUnsold={(player, status, teamId, amount) => handlePlayerCorrection(status, player.id, teamId, amount, 'UNSOLD')}
+            onSetHistoryHidden={(id, auctionHistoryHidden) => savePlayerDetails(id, { auctionHistoryHidden })}
             onNextPlayer={handleRandomDraw}
             onSelectPlayer={handleSelectPlayer}
           />
         )}
 
-        {viewMode === 'AUCTIONEER' && (
+        {viewMode === 'AUCTIONEER' && !showAuctionWelcome && (
           <AuctioneerConsole
             deadlineAt={deadlineAt}
             currentPlayer={currentPlayer}
@@ -1244,19 +1264,7 @@ function AppContent() {
         {viewMode === 'PLAYERS' && (
           <PlayerManagerView
             teams={activeTeams}
-            onSaveDetails={async (id, changes) => {
-              await dbService.flushSync();
-              const response = await fetch(`/api/tournaments/${encodeURIComponent(tournament.id)}/players/${encodeURIComponent(id)}/details`, {
-                method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
-              });
-              const data = await response.json();
-              if (!response.ok) throw new Error(data.error || 'Could not save player details');
-              const update = (p: Player) => p.tournamentId === tournament.id && p.id === id ? { ...p, ...data.changes } : p;
-              setPlayers(prev => {
-                serverPlayers.current = JSON.stringify(JSON.parse(serverPlayers.current || '[]').map(update));
-                return prev.map(update);
-              });
-            }}
+            onSaveDetails={savePlayerDetails}
             onSaveScore={async (id, score) => {
               await dbService.flushSync();
               const response = await fetch(`/api/tournaments/${encodeURIComponent(tournament.id)}/players/${encodeURIComponent(id)}/batting-score`, {

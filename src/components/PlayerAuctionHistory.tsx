@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CurrencyType } from '../types';
 import { formatAuctionPrice } from '../utils/currency';
 
@@ -16,35 +16,56 @@ interface HistoryEntry {
 interface PlayerAuctionHistoryProps {
   tournamentId?: string;
   playerId?: string;
-  canHide?: boolean;
+  hidden?: boolean;
+  visibilityControl?: React.ReactNode;
 }
 
-export function PlayerAuctionHistory({ tournamentId, playerId, canHide = false }: PlayerAuctionHistoryProps) {
-  return tournamentId && playerId
-    ? <History key={JSON.stringify([tournamentId, playerId])} tournamentId={tournamentId} playerId={playerId} canHide={canHide} />
+export function isAuctionHistoryHidden(player: { id: string; auctionHistoryHidden?: boolean }, tournamentId?: string) {
+  if (player.auctionHistoryHidden !== undefined) return player.auctionHistoryHidden;
+  try { return localStorage.getItem(`cap_stage_history_hidden_${JSON.stringify([tournamentId, player.id])}`) === '1'; }
+  catch { return false; }
+}
+
+export function PlayerHistoryToggle({ hidden, playerName, onChange }: {
+  hidden: boolean;
+  playerName: string;
+  onChange: (hidden: boolean) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const label = hidden ? 'Show history' : 'Hide history';
+  return <div>
+    <button type="button" disabled={saving} aria-label={`${label} for ${playerName}`}
+      onClick={async () => {
+        setSaving(true);
+        setError('');
+        try { await onChange(!hidden); }
+        catch (error) { setError((error as Error).message); }
+        finally { setSaving(false); }
+      }}
+      className="rounded-md border border-amber-500/30 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300 disabled:opacity-50">
+      {label}
+    </button>
+    {error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
+  </div>;
+}
+
+export function PlayerAuctionHistory({ tournamentId, playerId, hidden = false, visibilityControl }: PlayerAuctionHistoryProps) {
+  return tournamentId && playerId && (!hidden || visibilityControl)
+    ? <History key={JSON.stringify([tournamentId, playerId])} tournamentId={tournamentId} playerId={playerId} hidden={hidden} visibilityControl={visibilityControl} />
     : null;
 }
 
-function History({ tournamentId, playerId, canHide }: { tournamentId: string; playerId: string; canHide: boolean }) {
+function History({ tournamentId, playerId, hidden, visibilityControl }: {
+  tournamentId: string;
+  playerId: string;
+  hidden: boolean;
+  visibilityControl?: React.ReactNode;
+}) {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const detailsId = useId();
-  const storageKey = `cap_stage_history_hidden_${JSON.stringify([tournamentId, playerId])}`;
-  const [hidden, setHidden] = useState(() => {
-    if (!canHide) return false;
-    try { return localStorage.getItem(storageKey) === '1'; }
-    catch { return false; }
-  });
-
-  const toggleHistory = () => {
-    const next = !hidden;
-    setHidden(next);
-    try {
-      if (next) localStorage.setItem(storageKey, '1');
-      else localStorage.removeItem(storageKey);
-    } catch { /* Keep the current view usable when storage is unavailable. */ }
-  };
 
   useEffect(() => {
+    if (hidden) return;
     const controller = new AbortController();
     fetch(`/api/tournaments/${encodeURIComponent(tournamentId)}/players/${encodeURIComponent(playerId)}/history`, {
       signal: controller.signal,
@@ -54,9 +75,9 @@ function History({ tournamentId, playerId, canHide }: { tournamentId: string; pl
         if (data && !controller.signal.aborted) setHistory(data.history || []);
       }).catch(() => {});
     return () => controller.abort();
-  }, [tournamentId, playerId]);
+  }, [tournamentId, playerId, hidden]);
 
-  if (!hidden && !history.length) return null;
+  if (!history.length && !(hidden && visibilityControl)) return null;
 
   const sales = new Map<CurrencyType, { total: number; count: number }>();
   for (const entry of history) {
@@ -73,14 +94,9 @@ function History({ tournamentId, playerId, canHide }: { tournamentId: string; pl
     <section aria-label="Previous tournament auction history" className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-bold text-amber-300">Previous tournaments</p>
-        {canHide && (
-          <button type="button" aria-expanded={!hidden} aria-controls={detailsId} onClick={toggleHistory}
-            className="rounded-md border border-amber-500/30 px-2.5 py-1.5 font-bold text-amber-200 hover:bg-amber-500/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300">
-            {hidden ? 'Show history' : 'Hide history'}
-          </button>
-        )}
+        {visibilityControl}
       </div>
-      <div id={detailsId} hidden={hidden}>
+      <div hidden={hidden}>
         {!hidden && sales.size > 0 && (
           <p className="mt-1 text-slate-300">
             Average sold price <strong className="text-amber-300">{Array.from(sales, ([currency, { total, count }]) => formatAuctionPrice(total / count, currency)).join(' · ')}</strong>

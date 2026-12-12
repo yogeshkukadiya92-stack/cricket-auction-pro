@@ -1,10 +1,11 @@
 import { patchAuctionPlayers, patchAuctionTeams } from './auctionPatches.js';
 import { mediaColumns, projectMedia, compactLiveState } from './recordMedia.js';
 import { queueSoldWhatsApp } from './soldWhatsApp.js';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { getBidBudget, withSlotReserve } from '../shared/auctionBudget.js';
 
+const draw = candidates => candidates.length ? candidates[randomInt(candidates.length)] : undefined;
 const deadline = (seconds) => Date.now() + Math.ceil(seconds * 1000);
 
 export function registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate = () => {}, soldWhatsAppEnabled = false }) {
@@ -27,7 +28,7 @@ const execute = async (tournamentId, command, userId) => {
     const rules = tournament.rows[0]?.rules || {};
     const timerSeconds = Number.isFinite(rules.timerSeconds) && rules.timerSeconds >= 1 ? rules.timerSeconds : 15;
     const tournamentBasePrice = tournament.rows[0]?.base_price;
-    if (expired && ['BID', 'BID_BATCH', 'UNDO', 'SELECT', 'ACCELERATE'].includes(command.action)) {
+    if (expired && ['BID', 'BID_BATCH', 'UNDO', 'SELECT', 'DRAW', 'ACCELERATE'].includes(command.action)) {
       throw Object.assign(new Error('Bidding time is up for this player'), { status: 409 });
     }
     if (command.action === 'UNDO') {
@@ -50,7 +51,30 @@ const execute = async (tournamentId, command, userId) => {
       publishAuctionUpdate(tournamentId);
       return { success: true, liveState: state };
     }
-    // Selection needs one eligible record, not every player and team (and their media).
+    if (command.action === 'START' || command.action === 'DRAW') {
+      const starting = command.action === 'START';
+      if (starting && state.currentPlayerId && (state.auctionStarted || state.deadlineAt || state.currentBid)) {
+        await client.query('COMMIT');
+        return { success: true, liveState: state };
+      }
+      if (!starting && command.playerId !== state.currentPlayerId) throw Object.assign(new Error('Auction lot changed; refresh and try again'), { status: 409 });
+      if (state.currentBid > 0) throw Object.assign(new Error('Finish or undo the current bidding before switching players'), { status: 409 });
+      const { rows: candidates } = await client.query(
+        `SELECT id FROM players WHERE tournament_id=$1
+          AND data->>'status' IN ('AVAILABLE', 'IN_AUCTION')
+          AND COALESCE(NULLIF(data->>'approvalStatus', ''), 'APPROVED') = 'APPROVED'`,
+        [tournamentId],
+      );
+      const next = draw(candidates.filter(player => player.id !== state.currentPlayerId)) ||
+        (starting ? candidates.find(player => player.id === state.currentPlayerId) : undefined);
+      if (!next) throw Object.assign(new Error(candidates.length ? 'No other eligible player to draw' : 'No eligible players to auction'), { status: 409 });
+      state = { auctionStarted: true, revision: randomUUID(), tournamentId, currentPlayerId: next.id, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
+      await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
+      await client.query('COMMIT');
+      publishAuctionUpdate(tournamentId);
+      return { success: true, liveState: state };
+    }
+    // Selection only needs the target player's eligibility.
     if (command.action === 'SELECT') {
       const changed = command.playerId !== state.currentPlayerId || (!state.currentBid && !state.deadlineAt);
       if (changed) {
@@ -58,7 +82,7 @@ const execute = async (tournamentId, command, userId) => {
         const selected = await client.query("SELECT data->>'status' AS status, data->>'approvalStatus' AS approval FROM players WHERE tournament_id=$1 AND id=$2", [tournamentId, command.playerId]);
         const player = selected.rows[0];
         if (!player || !['AVAILABLE', 'IN_AUCTION'].includes(player.status) || (player.approval && player.approval !== 'APPROVED')) throw Object.assign(new Error('Player is not available for auction'), { status: 409 });
-        state = { ...(command.playerId === state.currentPlayerId ? { playerBonuses: state.playerBonuses } : {}), revision: randomUUID(), tournamentId, currentPlayerId: command.playerId, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
+        state = { ...(command.playerId === state.currentPlayerId ? { playerBonuses: state.playerBonuses } : {}), auctionStarted: true, revision: randomUUID(), tournamentId, currentPlayerId: command.playerId, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
         await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
       }
       await client.query('COMMIT');
@@ -67,8 +91,7 @@ const execute = async (tournamentId, command, userId) => {
     }
     const playerRows = await client.query(`SELECT ${mediaColumns('players')} FROM players WHERE tournament_id=$1`, [tournamentId]);
     const teamRows = await client.query(`SELECT ${mediaColumns('teams')} FROM teams WHERE tournament_id=$1`, [tournamentId]);
-    // Lots run in lot order, whatever order the database returns rows in.
-    let players = playerRows.rows.map(row => projectMedia('players', row)).sort((a, b) => (a.lotOrder || 0) - (b.lotOrder || 0)), teams = teamRows.rows.map(row => projectMedia('teams', row));
+    let players = playerRows.rows.map(row => projectMedia('players', row)), teams = teamRows.rows.map(row => projectMedia('teams', row));
     const body = command.action === 'EXPIRE'
       ? { action: state.currentBid > 0 ? 'SOLD' : 'UNSOLD', playerId: state.currentPlayerId, teamId: state.leadingTeam?.id, amount: state.currentBid }
       : command;
@@ -124,7 +147,7 @@ const execute = async (tournamentId, command, userId) => {
         return { ...p, originalBasePrice, originalCategory, status: 'AVAILABLE', category: 'ACCELERATED', basePrice: Math.max(0, Math.round(basePrice * (1 - discount / 100))) };
       });
       await patchAuctionPlayers(client, tournamentId, players.filter(p => recalledIds.has(p.id)));
-      state = { currentPlayerId: recalled[0].id, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
+      state = { auctionStarted: true, currentPlayerId: draw(recalled).id, deadlineAt: deadline(timerSeconds), currentBid: 0, leadingTeam: null, bidsHistory: [] };
     } else if (body.action === 'REVERSE_SALE') {
       const player = players.find(p => p.id === body.soldPlayerId);
       if (!player || player.status !== 'SOLD' || player.soldToTeamId !== body.teamId || player.soldPrice !== body.amount) fail('Sale changed. Review the player before correcting it.');
@@ -140,7 +163,7 @@ const execute = async (tournamentId, command, userId) => {
       players = players.map(p => p.id === player.id ? corrected : p);
       teams = teams.map(t => t.id === team.id ? refunded : t);
       if (state.lastEvent?.player?.id === player.id) delete state.lastEvent;
-      if (!state.currentPlayerId && eligible(corrected)) state.currentPlayerId = corrected.id;
+      if (state.auctionStarted && !state.currentPlayerId && eligible(corrected)) state.currentPlayerId = corrected.id;
     } else if (body.action === 'RESET') {
       if (soldWhatsAppEnabled) await client.query("UPDATE sold_whatsapp_outbox SET status='cancelled',payload=NULL WHERE tournament_id=$1 AND status='pending'", [tournamentId]);
       players = players.map(p => {
@@ -200,8 +223,8 @@ const execute = async (tournamentId, command, userId) => {
           players = players.map(p => p.id === player.id ? unsold : p);
         }
         const lastEvent = { id: eventId, type: body.action, player, team: state.leadingTeam, price: state.currentBid, timestamp: Date.now() };
-        const next = players.find(eligible);
-        state = { currentPlayerId: next?.id || '', currentBid: 0, leadingTeam: null, bidsHistory: [], lastEvent };
+        const next = draw(players.filter(eligible));
+        state = { auctionStarted: true, currentPlayerId: next?.id || '', currentBid: 0, leadingTeam: null, bidsHistory: [], lastEvent };
       } else throw Object.assign(new Error('Unknown auction command'), { status: 400 });
     }
     state.revision = randomUUID();

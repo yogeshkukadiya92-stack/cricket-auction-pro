@@ -6,7 +6,7 @@ import { AuctionRules, BidRecord, CurrencyType, Player, PlayerBonus, Team } from
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
 import { copyText, publicLink } from '../ui/kit';
-import { PlayerAuctionHistory } from './PlayerAuctionHistory';
+import { isAuctionHistoryHidden, PlayerAuctionHistory, PlayerHistoryToggle } from './PlayerAuctionHistory';
 import { PlayerCard3D } from './PlayerCard3D';
 import { StageAuctionSummary, type CorrectUnsoldPlayer } from './StageAuctionSummary';
 import { StageBidControls } from './StageBidControls';
@@ -26,6 +26,7 @@ interface StageViewProps {
   isSold: boolean;
   unsoldPlayer: Player | null;
   lastSoldInfo: { player: Player; team: Team; price: number } | null;
+  onSetHistoryHidden?: (playerId: string, hidden: boolean) => Promise<void>;
   onSelectPlayer?: (player: Player) => void;
   onReverseSale?: (player: Player, status: 'AVAILABLE' | 'UNSOLD') => void;
   onCorrectUnsold?: CorrectUnsoldPlayer;
@@ -51,7 +52,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
 
 export const StageView: React.FC<StageViewProps> = ({
   tournamentName = 'Live Auction', tournamentId, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
-  isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onCorrectUnsold, onNextPlayer, onSelectPlayer,
+  isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onCorrectUnsold, onNextPlayer, onSelectPlayer, onSetHistoryHidden,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -103,6 +104,8 @@ export const StageView: React.FC<StageViewProps> = ({
     </div>;
   }
 
+  const historyPlayer = allPlayers.find(player => player.id === displayPlayer.id) ?? displayPlayer;
+  const historyHidden = isAuctionHistoryHidden(historyPlayer, tournamentId);
   const urgent = timeLeft !== null && timeLeft <= 5;
   return (
     <div className="auction-stage relative">
@@ -140,7 +143,9 @@ export const StageView: React.FC<StageViewProps> = ({
                 </div>
               </div>
               : <p className="mt-4 font-display text-3xl font-extrabold text-slate-400">Waiting for first bid</p>}
-            <div className="mt-3"><PlayerAuctionHistory tournamentId={tournamentId} playerId={displayPlayer.id} canHide /></div>
+            <div className="mt-3"><PlayerAuctionHistory tournamentId={tournamentId} playerId={displayPlayer.id} hidden={historyHidden}
+              visibilityControl={onSetHistoryHidden && <PlayerHistoryToggle key={displayPlayer.id} hidden={historyHidden}
+                playerName={displayPlayer.name} onChange={hidden => onSetHistoryHidden(displayPlayer.id, hidden)} />} /></div>
           </div>
 
           {bidsHistory.length > 0 && <ol aria-label="Recent bids" className="flex gap-2 overflow-x-auto cap-scroll-hide border-t border-white/10 px-5 py-3">

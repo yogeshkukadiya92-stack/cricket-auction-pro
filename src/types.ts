@@ -43,6 +43,7 @@ export interface BattingScore {
 
 export interface Player {
   battingScore?: BattingScore;
+  auctionHistoryHidden?: boolean;
   id: string;
   tournamentId?: string;
   name: string;
