@@ -7,6 +7,7 @@ import { startSoldWhatsAppWorker } from '../server/soldWhatsApp.js';
 import { registerAuctionRoutes } from '../server/auctionRoutes.js';
 import { registerSnapshotRoutes } from '../server/snapshotRoutes.js';
 import { registerPublicDirectoryRoutes } from '../server/publicDirectoryRoutes.js';
+import { registerPublicSummaryRoutes } from '../server/publicSummaryRoutes.js';
 import { registerRegistrationRoutes } from '../server/registrationRoutes.js';
 import { registerRecordMedia, mediaColumns, projectMedia, restoreMedia } from '../server/recordMedia.js';
 
@@ -36,6 +37,11 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, soldWhatsAppEnabled: true });
   for(const mount of [registerSnapshotRoutes,registerRegistrationRoutes,registerRecordMedia]) mount(app,{pool,requireUser,owns});
   registerPublicDirectoryRoutes(app,{pool});
+  let summaryQueries = 0;
+  registerPublicSummaryRoutes(app, { pool: { query: (...args) => {
+    summaryQueries++;
+    return pool.query(...args);
+  } } });
   const submissions = [];
   app.post('/mock-whatsapp', (req, res) => {
     submissions.push({ authorization: req.headers.authorization, message: req.body });
@@ -57,11 +63,33 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   const unchanged=await response.json();assert.equal(unchanged.players,undefined);assert.equal(unchanged.teams,undefined);
   const validator=response.headers.get('etag');assert.equal((await get(`/api/tournaments/t1/snapshot?playersVersion=${initial.versions.players}&teamsVersion=${initial.versions.teams}`,{'If-None-Match':validator})).status,304);
   assert.equal((await command('SELECT')).status,200);
+  const publicUrl = base + '/api/public/tournaments/t1/summary';
+  const rosterStarted = performance.now();
+  const publicInitial = await (await fetch(publicUrl)).json();
+  const rosterMs = performance.now() - rosterStarted;
+  assert.equal(publicInitial.players.length, 1000);
+  assert.equal(summaryQueries, 4);
   const timings=[];
   for(let i=1;i<=10;i++){const now=performance.now();assert.equal((await command('BID',{teamId:'a',amount:100*i})).status,200);timings.push(performance.now()-now);}
+  await new Promise(resolve => setTimeout(resolve, 550));
+  const publicStarted = performance.now();
+  const publicDelta = await (await fetch(`${publicUrl}?rosterVersion=${publicInitial.rosterVersion}`)).json();
+  const publicDeltaMs = performance.now() - publicStarted;
+  assert.equal(publicDelta.liveState.currentBid, 1000);
+  assert.equal(publicDelta.players, undefined);
+  assert.equal(summaryQueries, 5, 'Bid refresh uses one lightweight query');
   const concurrent=await Promise.all([command('BID',{teamId:'a',amount:1100}),command('BID',{teamId:'b',amount:1200})]);
   assert.ok(concurrent.every(r=>[200,409].includes(r.status)));
-  assert.equal((await command('SOLD',{teamId:'b',amount:1200})).status,200);
+  const settleStarted = performance.now();
+  const settled = await command('SOLD',{teamId:'b',amount:1200,compactSettlement:true});
+  const settlementMs = performance.now() - settleStarted;
+  const settlementBytes = Buffer.byteLength(JSON.stringify(settled.data));
+  assert.equal(settled.status,200);
+  assert.equal(settled.data.players,undefined);
+  assert.equal(settled.data.teams,undefined);
+  assert.deepEqual(settled.data.playerChanges.map(player=>[player.id,player.status]),[['p0000','SOLD']]);
+  assert.deepEqual(settled.data.teamChanges.map(team=>[team.id,team.remainingPurse]),[['b',98800]]);
+  assert.ok(settlementBytes<10000);
   assert.equal((await command('SOLD',{teamId:'b',amount:1200})).status,409);
   const { rows: notifications } = await pool.query('SELECT status, payload FROM sold_whatsapp_outbox');
   assert.deepEqual(notifications, [{
@@ -71,7 +99,10 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   let stored=(await pool.query('SELECT data FROM players WHERE id=$1',['p0000'])).rows[0].data;
   assert.equal(stored.photoUrl,image);assert.equal(stored.paymentScreenshotUrl,image);assert.equal(stored.customData.uploaded,image);assert.equal(stored.status,'SOLD');
   assert.equal((await pool.query('SELECT data FROM teams WHERE id=$1',['b'])).rows[0].data.remainingPurse,98800);
-  assert.equal((await command('UNSOLD',{playerId:'p0001'})).status,200);
+  const unsold = await command('UNSOLD',{playerId:settled.data.liveState.currentPlayerId,compactSettlement:true});
+  assert.equal(unsold.status,200);
+  assert.equal(unsold.data.playerChanges[0].status,'UNSOLD');
+  assert.deepEqual(unsold.data.teamChanges,[]);
   assert.equal((await command('ACCELERATE',{discountPercent:50})).status,200);
   assert.equal((await command('RESET')).status,200);
   assert.deepEqual((await pool.query('SELECT status, payload FROM sold_whatsapp_outbox')).rows, [{ status: 'cancelled', payload: null }]);
@@ -119,5 +150,5 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   assert.equal((await get('/api/tournaments/t1/teams/a/media/logo',{'x-user':'other'})).status,404);
   const plan=(await pool.query('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT id FROM players WHERE tournament_id=$1',['t1'])).rows[0]['QUERY PLAN'][0];
   timings.sort((a,b)=>a-b);
-  console.log(JSON.stringify({dataset:1000,rawRosterBytes:rawBytes,optimizedSnapshotBytes:leanBytes,snapshotMs,bidMedianMs:timings[5],bidMaxMs:timings.at(-1),databaseReadMs:plan['Execution Time'],plan:plan.Plan['Node Type']}));
+  console.log(JSON.stringify({dataset:1000,rawRosterBytes:rawBytes,optimizedSnapshotBytes:leanBytes,snapshotMs,rosterMs,publicDeltaMs,settlementMs,settlementBytes,bidMedianMs:timings[5],bidMaxMs:timings.at(-1),databaseReadMs:plan['Execution Time'],plan:plan.Plan['Node Type']}));
 });

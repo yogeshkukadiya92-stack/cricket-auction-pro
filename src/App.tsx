@@ -322,7 +322,7 @@ function AppContent() {
       finally { window.clearTimeout(timeout); refreshing = false; }
     };
     void refresh();
-    const timer = setInterval(refresh, ['STAGE', 'OBS', 'PADDLE', 'AUCTIONEER'].includes(viewMode) ? 1000 : 2000);
+    const timer = setInterval(refresh, 1000);
     return () => { cancelled = true; controller?.abort(); clearInterval(timer); };
   }, [viewMode]);
 
@@ -620,6 +620,18 @@ function AppContent() {
     setBidsHistory(state.bidsHistory || []);
     if (data.teams) setTeams(prev => { const next = [...prev.filter(t => t.tournamentId !== id), ...data.teams]; serverTeams.current = JSON.stringify(next); return next; });
     if (data.players) setPlayers(prev => { const next = [...prev.filter(p => p.tournamentId !== id), ...data.players]; serverPlayers.current = JSON.stringify(next); return next; });
+    if (data.teamChanges?.length) setTeams(previous => {
+      const changed = new Map<string, Team>(data.teamChanges.map((team: Team) => [team.id, team]));
+      const update = (team: Team) => team.tournamentId === id ? changed.get(team.id) ?? team : team;
+      serverTeams.current = JSON.stringify(JSON.parse(serverTeams.current || '[]').map(update));
+      return previous.map(update);
+    });
+    if (data.playerChanges?.length) setPlayers(previous => {
+      const changed = new Map<string, Player>(data.playerChanges.map((player: Player) => [player.id, player]));
+      const update = (player: Player) => player.tournamentId === id ? changed.get(player.id) ?? player : player;
+      serverPlayers.current = JSON.stringify(JSON.parse(serverPlayers.current || '[]').map(update));
+      return previous.map(update);
+    });
   };
 
   // Sends queued bids in the background. Bids placed while a request is in flight
@@ -635,9 +647,12 @@ function AppContent() {
     const settle = (result: any) => {
       const rest = readBids().bids.filter(b => !sentIds.has(b.id));
       if (rest.length && result?.liveState) {
-        auctionRevision.current = result.liveState.revision || '';
-        sessionStorage.setItem(scope, JSON.stringify({ revision: auctionRevision.current, bids: rest }));
-        if (currentScope.current === scope) setQueuedCount(rest.length);
+        const revision = result.liveState.revision || '';
+        sessionStorage.setItem(scope, JSON.stringify({ revision, bids: rest }));
+        if (currentScope.current === scope) {
+          auctionRevision.current = revision;
+          setQueuedCount(rest.length);
+        }
         return true;
       }
       sessionStorage.removeItem(scope);
@@ -646,7 +661,7 @@ function AppContent() {
     };
     const run = (async () => {
       try {
-        await dbService.flushSync();
+        if (dbService.hasPending()) await dbService.flushSync();
         const result = await requestJson(path + '/auction', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'BID_BATCH', playerId: queue.bids[0].playerId, ...queue }),
@@ -664,15 +679,6 @@ function AppContent() {
     bidFlight.current = run;
     try { await run; } finally { if (bidFlight.current === run) bidFlight.current = null; }
   };
-  const bidTimer = useRef<number | undefined>(undefined);
-  const scheduleBidPush = () => {
-    window.clearTimeout(bidTimer.current);
-    bidTimer.current = window.setTimeout(() => {
-      if (settling.current) return;
-      flushBids().catch(error => notify((error as Error).message, 'warn'));
-    }, 120);
-  };
-
   const runAuctionCommand = async (action: string, extra: Record<string, unknown> = {}) => {
     if (settling.current || !liveReady || loadedLiveTournamentId !== activeTournamentId) return false;
     settling.current = true;
@@ -689,12 +695,12 @@ function AppContent() {
     const path = `/api/tournaments/${encodeURIComponent(id)}`;
     try {
       if (previewUndo) updateBid(bidsHistory.slice(1));
-      if (!undo) await dbService.flushSync();
+      if (!undo && dbService.hasPending()) await dbService.flushSync();
       await flushBids();
       if (currentScope.current !== bidKey || action === 'SYNC') return false;
       const data = await requestJson(path + '/auction', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, playerId: currentPlayerId, ...extra }),
+        body: JSON.stringify({ action, playerId: currentPlayerId, compactSettlement: true, ...extra }),
       });
       if (currentScope.current === bidKey) {
         applyAuctionSnapshot(data, id);
@@ -741,7 +747,7 @@ function AppContent() {
       setCurrentBid(amount);
       setLeadingTeam(team);
       setBidsHistory(prev => [record, ...prev]);
-      scheduleBidPush();
+      if (!bidFlight.current) flushBids().catch(error => notify((error as Error).message, 'warn'));
     } catch { notify('Browser could not save the bid. Please retry.', 'warn'); }
   };
   const handleSold = () => { void runAuctionCommand('SOLD', { teamId: leadingTeam?.id, amount: currentBid }); };
@@ -759,7 +765,7 @@ function AppContent() {
     if (isStage && loadedLiveTournamentId !== activeTournamentId) return;
     let cancelled = false;
     let refreshing = false;
-    let updatePending = false;
+    let pendingRefresh: 'live' | 'snapshot' | undefined;
     let failures = 0;
     let retryAt = 0;
     const liveView = ['STAGE', 'AUCTIONEER', 'PADDLE', 'OBS', 'PUBLIC_SUMMARY'].includes(viewMode);
@@ -767,10 +773,10 @@ function AppContent() {
     const poll = createJsonPoller();
     const path = `/api/tournaments/${encodeURIComponent(activeTournamentId)}`;
     let controller: AbortController | undefined;
-    const refresh = async (pushed = false) => {
+    const refresh = async (pushed = false, liveOnly = false) => {
       if (cancelled || (!pushed && document.visibilityState === 'hidden') || navigator.onLine === false || Date.now() < retryAt || settling.current || readBids().bids.length || dbService.hasPending()) return;
       if (refreshing) {
-        if (pushed) updatePending = true;
+        if (pushed && pendingRefresh !== 'snapshot') pendingRefresh = liveOnly ? 'live' : 'snapshot';
         return;
       }
       refreshing = true;
@@ -779,7 +785,10 @@ function AppContent() {
         const versions = snapshotVersions.current[activeTournamentId];
         const query = new URLSearchParams(versions ? { playersVersion: versions.players, teamsVersion: versions.teams } : {});
         controller = new AbortController();
-        const data = await poll(`${path}/snapshot?${query}`, { cache: 'no-store', signal: controller.signal }, 10000);
+        // A bid changes only live state. A full refresh still reconciles edits and missed events.
+        const url = liveOnly && versions ? `${path}/live` : `${path}/snapshot?${query}`;
+        const read = liveOnly && versions ? requestJson : poll;
+        const data = await read(url, { cache: 'no-store', signal: controller.signal }, 10000);
         failures = 0;
         retryAt = 0;
         if (!data) return;
@@ -792,9 +801,10 @@ function AppContent() {
         retryAt = Date.now() + Math.min(interval * 2 ** failures, 30000);
       } finally {
         refreshing = false;
-        if (updatePending) {
-          updatePending = false;
-          void refresh(true);
+        if (pendingRefresh) {
+          const request = pendingRefresh;
+          pendingRefresh = undefined;
+          void refresh(true, request === 'live');
         }
       }
     };
@@ -802,12 +812,14 @@ function AppContent() {
       retryAt = 0;
       void refresh();
     };
-    const stream = isStage && typeof EventSource !== 'undefined' ? new EventSource(`${path}/auction-updates`) : null;
+    const canStream = isStage || viewMode === 'AUCTIONEER' || viewMode === 'PADDLE';
+    const stream = canStream && typeof EventSource !== 'undefined' ? new EventSource(`${path}/auction-updates`) : null;
     stream?.addEventListener('ready', () => {
       retryAt = 0;
       void refresh(true);
     });
     stream?.addEventListener('auction-change', () => void refresh(true));
+    stream?.addEventListener('auction-bid', () => void refresh(true, true));
     const unsubscribe = isStage ? syncEngine.subscribe(action => {
       if (action.type === 'AUCTION_CHANGED') void refresh(true);
     }) : undefined;

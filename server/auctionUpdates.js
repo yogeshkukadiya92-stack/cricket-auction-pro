@@ -1,4 +1,4 @@
-// Streams carry only a change signal. Clients read the current authorized snapshot.
+// Bid signals need only live state; other changes can invalidate the roster.
 export function registerAuctionUpdates(app, { requireUser, owns }) {
   const streams = new Map();
 
@@ -31,7 +31,8 @@ export function registerAuctionUpdates(app, { requireUser, owns }) {
     write('retry: 1000\nevent: ready\ndata: {}\n\n');
   });
 
-  return tournamentId => {
-    for (const write of streams.get(tournamentId) || []) write('event: auction-change\ndata: {}\n\n');
+  return (tournamentId, { bidOnly = false } = {}) => {
+    const event = bidOnly ? 'auction-bid' : 'auction-change';
+    for (const write of streams.get(tournamentId) || []) write(`event: ${event}\ndata: {}\n\n`);
   };
 }

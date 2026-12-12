@@ -131,13 +131,56 @@ const execute = async (tournamentId, command, userId) => {
       if (changed) publishAuctionUpdate(tournamentId);
       return { success: true, liveState: state };
     }
-    const playerRows = await client.query(`SELECT ${mediaColumns('players')} FROM players WHERE tournament_id=$1`, [tournamentId]);
-    const teamRows = await client.query(`SELECT ${mediaColumns('teams')} FROM teams WHERE tournament_id=$1`, [tournamentId]);
-    let players = playerRows.rows.map(row => projectMedia('players', row)), teams = teamRows.rows.map(row => projectMedia('teams', row));
     const body = command.action === 'EXPIRE'
       ? { action: state.currentBid > 0 ? 'SOLD' : 'UNSOLD', playerId: state.currentPlayerId, teamId: state.leadingTeam?.id, amount: state.currentBid }
       : command;
     const fail = message => { throw Object.assign(new Error(message), { status: 409 }); };
+    const compactSettlement = body.compactSettlement === true && ['SOLD', 'UNSOLD'].includes(body.action);
+    const winnerId = body.action === 'SOLD' ? state.leadingTeam?.id ?? null : null;
+    const isBatch = body.action === 'BID_BATCH';
+    const isBid = isBatch || body.action === 'BID';
+    let bidEntries, bidTeamIds;
+    if (isBid) {
+      if (!state.currentPlayerId || body.playerId !== state.currentPlayerId) fail('Auction lot changed; refresh and try again');
+      bidEntries = isBatch ? body.bids : [body];
+      if (!Array.isArray(bidEntries) || !bidEntries.length) fail('No bids to save');
+      if (isBatch && bidEntries.some(entry => !entry || typeof entry.id !== 'string' || entry.playerId !== state.currentPlayerId)) fail('Invalid queued bid');
+      if (isBatch && bidEntries.every(entry => state.bidsHistory.some(record => record.id === entry.id))) {
+        await client.query('COMMIT');
+        return { success: true, liveState: state };
+      }
+      if (isBatch && body.revision !== (state.revision || '')) fail('Auction changed on another device. Review the latest bid.');
+      bidTeamIds = [...new Set(bidEntries.map(entry => entry.teamId).filter(id => typeof id === 'string'))];
+    }
+    // Bid validation only uses the active lot's pricing and each bidding team's sold roster.
+    const playerRows = isBid
+      ? await client.query(`SELECT CASE WHEN id=$2 THEN jsonb_build_object(
+          'id', id, 'status', data->'status', 'approvalStatus', data->'approvalStatus',
+          'basePrice', data->'basePrice', 'category', data->'category',
+          'usesTournamentBasePrice', data->'usesTournamentBasePrice', 'soldToTeamId', data->'soldToTeamId'
+        ) ELSE jsonb_build_object('status', 'SOLD', 'soldToTeamId', data->'soldToTeamId') END AS data
+        FROM players WHERE tournament_id=$1
+          AND (id=$2 OR (data->>'status'='SOLD' AND data->>'soldToTeamId'=ANY($3::text[])))`,
+        [tournamentId, state.currentPlayerId, bidTeamIds])
+      : compactSettlement
+        ? await client.query(`WITH current_lot AS (
+            SELECT ${mediaColumns('players')} FROM players WHERE tournament_id=$1 AND id=$2
+          ), roster AS MATERIALIZED (
+            SELECT id, data->>'status' AS status, data->>'approvalStatus' AS approval, data->>'soldToTeamId' AS sold_to
+            FROM players WHERE tournament_id=$1 AND id<>$2
+          )
+          SELECT to_jsonb(current_lot) AS record FROM current_lot
+          UNION ALL
+          SELECT jsonb_build_object('data', jsonb_build_object('id', id, 'status', status, 'approvalStatus', approval, 'soldToTeamId', sold_to))
+          FROM roster WHERE status IN ('AVAILABLE', 'IN_AUCTION') OR (status='SOLD' AND sold_to=$3)`,
+        [tournamentId, state.currentPlayerId, winnerId])
+        : await client.query(`SELECT ${mediaColumns('players')} FROM players WHERE tournament_id=$1`, [tournamentId]);
+    const relevantTeamIds = isBid ? bidTeamIds : compactSettlement ? (winnerId ? [winnerId] : []) : null;
+    const teamRows = relevantTeamIds
+      ? await client.query(`SELECT ${mediaColumns('teams')} FROM teams WHERE tournament_id=$1 AND id=ANY($2::text[])`, [tournamentId, relevantTeamIds])
+      : await client.query(`SELECT ${mediaColumns('teams')} FROM teams WHERE tournament_id=$1`, [tournamentId]);
+    let players = playerRows.rows.map(row => isBid ? row.data : projectMedia('players', row.record ?? row));
+    let teams = teamRows.rows.map(row => projectMedia('teams', row));
     const eligible = p => p && (!p.approvalStatus || p.approvalStatus === 'APPROVED') && ['AVAILABLE','IN_AUCTION'].includes(p.status);
     const bonusFor = teamId => state.playerBonuses?.find(entry => entry.teamId === teamId)?.amount || 0;
     if (body.action === 'ADJUST_PURSE' || body.action === 'SET_PLAYER_BONUS') {
@@ -220,25 +263,16 @@ const execute = async (tournamentId, command, userId) => {
       const player = players.find(p => p.id === state.currentPlayerId);
       if (!eligible(player) || body.playerId !== player.id) fail('Auction lot changed; refresh and try again');
       const basePrice = getAuctionBasePrice(player, tournamentBasePrice);
-      if (body.action === 'BID' || body.action === 'BID_BATCH') {
-        const batch = body.action === 'BID_BATCH';
-        const entries = batch ? body.bids : [body];
-        if (!Array.isArray(entries) || !entries.length) fail('No bids to save');
-        if (batch && entries.every(entry => state.bidsHistory.some(record => record.id === entry.id))) {
-          await client.query('COMMIT');
-          return { success: true, liveState: state };
-        }
-        if (batch && body.revision !== (state.revision || '')) fail('Auction changed on another device. Review the latest bid.');
-        for (const entry of entries) {
-          if (batch && (typeof entry.id !== 'string' || entry.playerId !== player.id)) fail('Invalid queued bid');
+      if (isBid) {
+        const budgetRules = withSlotReserve(rules, basePrice);
+        for (const entry of bidEntries) {
           const team = teams.find(t => t.id === entry.teamId);
           const amount = entry.amount;
           if (!team || !Number.isFinite(amount) || amount < basePrice || amount <= state.currentBid) fail('Bid must exceed the current bid and meet the base price');
-          const budget = getBidBudget(team, players, withSlotReserve(rules, basePrice), bonusFor(team.id));
+          const budget = getBidBudget(team, players, budgetRules, bonusFor(team.id));
           if (budget.squadComplete) fail(`Squad complete — ${team.name} has reached the maximum of ${rules.maxPlayersPerTeam || 15} players`);
           if (amount > budget.maxBid) fail(`Maximum bid reached. Maximum bid is ${budget.maxBid}; ${budget.reserve} must remain reserved for the squad`);
-          if (players.filter(p => p.status === 'SOLD' && p.soldToTeamId === team.id).length >= (rules.maxPlayersPerTeam || 15)) fail('Squad complete — no further players or bids allowed');
-          const record = { id: batch ? entry.id : randomUUID(), playerId: player.id, teamId: team.id, teamName: team.name, amount, timestamp: Date.now() };
+          const record = { id: isBatch ? entry.id : randomUUID(), playerId: player.id, teamId: team.id, teamName: team.name, amount, timestamp: Date.now() };
           state = { ...state, currentBid: amount, leadingTeam: team, bidsHistory: [record, ...(state.bidsHistory || [])] };
         }
         state.deadlineAt = lotDeadline();
@@ -273,7 +307,10 @@ const execute = async (tournamentId, command, userId) => {
     state.tournamentId = tournamentId;
     await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, state]);
     await client.query('COMMIT');
-    publishAuctionUpdate(tournamentId);
+    publishAuctionUpdate(tournamentId, { bidOnly: isBid });
+    if (compactSettlement) {
+      return { success: true, liveState: state, playerChanges: players.filter(player => player.id === body.playerId), teamChanges: teams };
+    }
     const changesPlayers = ['SOLD', 'UNSOLD', 'RESET', 'ACCELERATE', 'REVERSE_SALE'].includes(body.action);
     return { success: true, liveState: state, ...(changesPlayers ? { players, teams } : body.action === 'ADJUST_PURSE' ? { teams } : {}) };
   } catch (error) { await client.query('ROLLBACK'); throw error; }

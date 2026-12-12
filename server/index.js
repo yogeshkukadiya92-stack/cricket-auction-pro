@@ -327,7 +327,8 @@ registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpd
 app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
   if (!await owns(req.params.id, req.user.id)) return bad(res, 404, 'Tournament not found');
   const result = await pool.query('SELECT data FROM tournament_live_state WHERE tournament_id=$1', [req.params.id]);
-  res.json({ success: true, liveState: compactLiveState(result.rows[0]?.data, req.params.id) });
+  res.set('Cache-Control', 'private, no-store');
+  sendConditionalJson(req, res, { success: true, liveState: compactLiveState(result.rows[0]?.data, req.params.id) });
 });
 
 const whatsAppConfig = getWhatsAppConfiguration();

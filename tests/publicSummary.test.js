@@ -5,23 +5,29 @@ import { registerPublicSummaryRoutes } from '../server/publicSummaryRoutes.js';
 
 test('summary keeps live state and totals exact while excluding embedded images and private form fields', async t => {
   const app = express();
+  let rosterReads = 0;
+  let rosterVersion = '1';
+  let currentBid = 25000;
+  let remainingPurse = 75000;
   const pool = { query: async (sql, params) => {
     assert.deepEqual(params, ['t1']);
-    if (sql.includes('FROM tournament_live_state')) return { rows: [{ data: { currentPlayerId: 'p0', currentBid: 25000, leadingTeam: { id: 'team1' }, bidsHistory: [{ id: 'bid1', playerId: 'p0', teamId: 'team1', amount: 25000 }], lastEvent: { id: 'ev1', type: 'SOLD', player: { id: 'p0', photoUrl: 'data:image/png;base64,PRIVATE' }, team: { id: 'team1' } } } }] };
+    if (sql.includes('AS tournament_version')) return { rows: [{ tournament_version: '1', players_version: '1', teams_version: rosterVersion, live_state: { currentPlayerId: 'p0', currentBid, leadingTeam: { id: 'team1' }, bidsHistory: [{ id: 'bid1', playerId: 'p0', teamId: 'team1', amount: 25000 }], lastEvent: { id: 'ev1', type: 'SOLD', player: { id: 'p0', photoUrl: 'data:image/png;base64,PRIVATE' }, team: { id: 'team1' } } } }] };
+    rosterReads++;
     assert.ok(sql.includes('jsonb_build_object'), 'Only public metadata is read');
     assert.ok(sql.includes("LIKE 'data:image/%'"), 'Embedded images must not be transferred by summary queries');
     for (const field of ['mobile', 'email', 'paymentScreenshotUrl', 'customData', 'paymentUtr', 'photoUrl', 'logo', 'logoUrl']) {
       assert.ok(!sql.includes(`data->'${field}'`), `No raw ${field} in projected data`);
     }
     if (sql.includes('FROM tournaments')) return { rowCount: 1, rows: [{ data: { id: 't1', name: 'League', defaultBasePrice: 100000, rules: { currency: 'INR' } }, uploaded_image: true }] };
-    if (sql.includes('FROM teams')) return { rows: [{ data: { id: 'team1', name: 'Team', remainingPurse: 75000 }, uploaded_image: true }] };
+    if (sql.includes('FROM teams')) return { rows: [{ data: { id: 'team1', name: 'Team', remainingPurse }, uploaded_image: true }] };
     return { rows: Array.from({ length: 35 }, (_, i) => ({ data: { id: `p${i}`, name: `Player ${i}`, role: 'BATSMAN', approvalStatus: 'APPROVED', status: i === 0 ? 'IN_AUCTION' : 'AVAILABLE', basePrice: 20000 }, uploaded_image: true })) };
   } };
   registerPublicSummaryRoutes(app, { pool });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/public/tournaments/t1/summary`);
+  const url = `http://127.0.0.1:${server.address().port}/api/public/tournaments/t1/summary`;
+  const response = await fetch(url);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const text = await response.text();
@@ -37,4 +43,20 @@ test('summary keeps live state and totals exact while excluding embedded images 
   assert.match(data.players[0].photoUrl, /\/p0\/photo$/);
   assert.match(data.teams[0].logo, /\/teams\/team1\/logo$/);
   assert.match(data.tournament.logoUrl, /\/logo$/);
+  assert.equal(rosterReads, 3);
+  await new Promise(resolve => setTimeout(resolve, 550));
+  currentBid = 30000;
+  const bidUpdate = await (await fetch(`${url}?rosterVersion=${data.rosterVersion}`)).json();
+  assert.equal(bidUpdate.liveState.currentBid, 30000);
+  assert.equal(bidUpdate.players, undefined);
+  assert.equal(rosterReads, 3, 'A bid reloads live state without rebuilding the roster');
+
+  await new Promise(resolve => setTimeout(resolve, 550));
+  rosterVersion = '2';
+  remainingPurse = 45000;
+  const saleUpdate = await (await fetch(`${url}?rosterVersion=${data.rosterVersion}`)).json();
+  assert.equal(saleUpdate.teams[0].remainingPurse, 45000);
+  assert.notEqual(saleUpdate.rosterVersion, data.rosterVersion);
+  assert.equal(rosterReads, 6, 'A purse update invalidates the roster');
+
 });

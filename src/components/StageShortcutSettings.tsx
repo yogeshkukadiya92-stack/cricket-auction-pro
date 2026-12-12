@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, X } from 'lucide-react';
 import type { StageShortcuts, Team } from '../types';
 
@@ -17,6 +17,11 @@ export function StageShortcutSettings({ teams, shortcuts, onSave }: {
   onSave: (shortcuts: StageShortcuts) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
+
   const titleId = useId();
   const [draft, setDraft] = useState<StageShortcuts>({});
   const teamActions = teams.map(team => ({ id: `team:${team.id}`, label: team.name }));
@@ -40,9 +45,9 @@ export function StageShortcutSettings({ teams, shortcuts, onSave }: {
   return <div>
     <button type="button" className="btn btn-ghost whitespace-nowrap" aria-haspopup="dialog" onClick={() => {
       setDraft(shortcuts);
-      dialog.current?.showModal();
+      setOpen(true);
     }}><Keyboard aria-hidden="true" className="h-4 w-4" />Shortcuts</button>
-    <dialog ref={dialog} aria-labelledby={titleId}
+    {open && <dialog ref={dialog} onClose={() => setOpen(false)} aria-labelledby={titleId}
       className="panel m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto bg-obsidian-950 p-4 text-white backdrop:bg-black/75 sm:p-6">
       <form className="space-y-4" onSubmit={event => {
         event.preventDefault();
@@ -70,6 +75,6 @@ export function StageShortcutSettings({ teams, shortcuts, onSave }: {
           <button type="submit" className="btn btn-primary" disabled={hasDuplicate}>Save shortcuts</button>
         </footer>
       </form>
-    </dialog>
+    </dialog>}
   </div>;
 }

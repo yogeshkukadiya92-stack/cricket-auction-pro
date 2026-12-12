@@ -1,4 +1,4 @@
-import React, { useId, useRef } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Wallet, X } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
 import { playerDisplayName } from '../../shared/playerNumber.js';
@@ -14,15 +14,20 @@ export function StageTeamBalance({ teams, players, rules, currentPlayer, playerB
   playerBonuses: PlayerBonus[];
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
+
   const titleId = useId();
   const budgetRules = withSlotReserve(rules, currentPlayer?.basePrice);
   const price = (amount: number) => formatAuctionPrice(amount, rules.currency);
 
   return <div>
-    <button type="button" className="btn btn-ghost whitespace-nowrap" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+    <button type="button" className="btn btn-ghost whitespace-nowrap" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Wallet aria-hidden="true" className="h-4 w-4" />Team Balance
     </button>
-    <dialog ref={dialog} aria-labelledby={titleId}
+    {open && <dialog ref={dialog} onClose={() => setOpen(false)} aria-labelledby={titleId}
       className="panel m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-[96rem] overflow-y-auto bg-obsidian-950 p-4 text-white backdrop:bg-black/75 sm:p-7">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
@@ -62,6 +67,6 @@ export function StageTeamBalance({ teams, players, rules, currentPlayer, playerB
           </article>;
         })}
       </div> : <p className="text-slate-300">No teams added yet.</p>}
-    </dialog>
+    </dialog>}
   </div>;
 }

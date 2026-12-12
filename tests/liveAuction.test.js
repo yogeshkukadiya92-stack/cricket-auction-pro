@@ -26,7 +26,7 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
         .filter(p=>['AVAILABLE','IN_AUCTION'].includes(p.status)&&(!p.approvalStatus||p.approvalStatus==='APPROVED'))
         .map(p=>({id:p.id}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM players'))return{rows:players.map(data=>({data:structuredClone(data)}))};
-      if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.filter(team=>!values[1] || team.id===values[1]).map(data=>({data:structuredClone(data)}))};
+      if(sql.startsWith('SELECT')&&sql.includes('FROM teams'))return{rows:teams.filter(team=>!values[1] || (Array.isArray(values[1]) ? values[1].includes(team.id) : team.id===values[1])).map(data=>({data:structuredClone(data)}))};
       if(sql.startsWith('SELECT')&&sql.includes('FROM tournament_live_state'))return{rows:[{data:structuredClone(state)}]};
       if(sql.startsWith('SELECT'))return{rows:[{id:'t1'}]};
       if(sql.startsWith('UPDATE players p')) { const patches=JSON.parse(values[1]); players=players.map(p=>{const patch=patches.find(x=>x.id===p.id);if(!patch)return p;const {soldPrice,soldToTeamId,saleBonus,...rest}=p;return {...rest,...patch};}); }
@@ -71,6 +71,11 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
     assert.match(await readEvent(), /event: auction-change/);
     assert.equal(state.currentPlayerId, 'p1');
     assert.equal(queries.at(-1), 'COMMIT');
+    assert.equal((await command('BID', { teamId: 'k11', amount: 100 })).status, 200);
+    assert.match(await readEvent(), /event: auction-bid/);
+    assert.equal(queries.at(-1), 'COMMIT');
+    assert.equal((await command('UNDO')).status, 200);
+    assert.match(await readEvent(), /event: auction-change/);
   } finally {
     await reader.cancel().catch(() => {});
   }
