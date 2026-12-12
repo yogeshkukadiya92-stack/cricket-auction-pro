@@ -24,7 +24,7 @@ import {
 interface TournamentModalProps {
   isOpen: boolean;
   initialData?: Tournament | null;
-  onSave: (data: Partial<Tournament>) => void;
+  onSave: (data: Partial<Tournament>, applyPurse: boolean) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -35,6 +35,8 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
   onClose,
 }) => {
   const isEditing = Boolean(initialData?.id);
+  const [reapplyPurse, setReapplyPurse] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const [name, setName] = useState('');
   const [season, setSeason] = useState('');
@@ -149,8 +151,9 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!name.trim()) {
       setError('Please enter a Tournament Name');
       return;
@@ -162,36 +165,44 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
     }
     if (!Number.isSafeInteger(minimumPlayerReserve) || minimumPlayerReserve <= 0) { setError("Enter a positive minimum amount per remaining player"); return; }
     if (!Number.isSafeInteger(maxPlayersPerTeam) || !Number.isSafeInteger(minPlayersPerTeam) || minPlayersPerTeam < 1 || maxPlayersPerTeam < minPlayersPerTeam) { setError("Maximum players must be at least the minimum required squad size."); return; }
-    onSave({
-      ...(initialData || {}),
-      name: name.trim(),
-      season: season.trim() || 'Season 1',
-      year: Number(year) || 2026,
-      status,
-      sportType,
-      logoUrl: logoUrl.trim() || '🏆',
-      sponsor: sponsor.trim(),
-      coSponsors: coSponsors.trim(),
-      defaultBasePrice: Number(defaultBasePrice) || 20000,
-      rules: { ...(initialData?.rules || initialRules), bidIncrement: Number(bidIncrement), minimumPlayerReserve, minPlayersPerTeam, maxPlayersPerTeam, pursePerTeam: Number(totalPursePerTeam) || 1000000 },
-      totalPursePerTeam: Number(totalPursePerTeam) || 1000000,
-      expectedTeamsCount: Number(expectedTeamsCount) || 8,
-      ground: ground.trim(),
-      city: city.trim(),
-      startDate,
-      endDate,
-      ballType,
-      registrationOpen,
-      registrationFee: Number(registrationFee) || 0,
-      paymentEnabled,
-      paymentMandatory,
-      registrationDeadline,
-      upiId: upiId.trim(),
-      gpayNumber: gpayNumber.trim(),
-      gpayName: gpayName.trim(),
-    });
-
-    onClose();
+    if (!Number.isSafeInteger(totalPursePerTeam) || totalPursePerTeam <= 0) { setError("Enter a positive whole rupee purse"); return; }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave({
+        ...(initialData || {}),
+        name: name.trim(),
+        season: season.trim() || 'Season 1',
+        year: Number(year) || 2026,
+        status,
+        sportType,
+        logoUrl: logoUrl.trim() || '🏆',
+        sponsor: sponsor.trim(),
+        coSponsors: coSponsors.trim(),
+        defaultBasePrice: Number(defaultBasePrice) || 20000,
+        rules: { ...(initialData?.rules || initialRules), bidIncrement: Number(bidIncrement), minimumPlayerReserve, minPlayersPerTeam, maxPlayersPerTeam, pursePerTeam: Number(totalPursePerTeam) || 1000000 },
+        totalPursePerTeam: Number(totalPursePerTeam) || 1000000,
+        expectedTeamsCount: Number(expectedTeamsCount) || 8,
+        ground: ground.trim(),
+        city: city.trim(),
+        startDate,
+        endDate,
+        ballType,
+        registrationOpen,
+        registrationFee: Number(registrationFee) || 0,
+        paymentEnabled,
+        paymentMandatory,
+        registrationDeadline,
+        upiId: upiId.trim(),
+        gpayNumber: gpayNumber.trim(),
+        gpayName: gpayName.trim(),
+      }, isEditing && (totalPursePerTeam !== (initialData?.totalPursePerTeam || 1000000) || reapplyPurse));
+      onClose();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const presetEmojis = ['🏆', '🏏', '👑', '⚡', '🛡️', '🦁', '🌟', '🔥', '🎯', '🦅', '🌪️', '⚔️'];
@@ -215,6 +226,7 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
           </div>
           <button
             onClick={onClose}
+            disabled={saving}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -457,20 +469,28 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1">
+                <label htmlFor="tournament-team-purse" className="text-xs font-bold text-slate-300 block mb-1">
                   Total Purse Per Team (₹) *
                 </label>
                 <input
                   type="number"
-                  step="50000"
-                  min="0"
+                  id="tournament-team-purse"
+                  step="1"
+                  min="1"
+                  required
                   value={totalPursePerTeam}
                   onChange={(e) => setTotalPursePerTeam(Number(e.target.value))}
                   className="w-full bg-obsidian-950 border border-white/10 text-white font-mono font-bold text-sm px-4 py-2.5 rounded-xl focus:border-gold-400 focus:outline-none"
                 />
                 <span className="caption text-[11px] text-slate-500 mt-1 block">
-                  e.g. ₹10,00,000 budget per franchise
+                  {isEditing ? 'Budget changes apply to every team. Player purchases are deducted from the new budget.' : 'e.g. ₹10,00,000 budget per franchise'}
                 </span>
+                {isEditing && totalPursePerTeam === (initialData?.totalPursePerTeam || 1000000) && (
+                  <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
+                    <input type="checkbox" checked={reapplyPurse} onChange={e => setReapplyPurse(e.target.checked)} />
+                    Apply this purse to all existing teams
+                  </label>
+                )}
               </div>
 
               <div>
@@ -661,16 +681,18 @@ export const TournamentModal: React.FC<TournamentModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+              disabled={saving}
               className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-white hover:bg-white/5 border border-white/10 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold bg-gold-500 text-black hover:bg-gold-400 shadow-glow-gold transition-all active:scale-95"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{isEditing ? 'Save Changes' : 'Create Tournament'}</span>
+              <span>{saving ? 'Saving…' : isEditing ? 'Save Changes' : 'Create Tournament'}</span>
             </button>
           </div>
         </form>

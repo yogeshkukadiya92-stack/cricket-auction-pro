@@ -402,6 +402,7 @@ app.post('/api/db/sync', requireUser, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    let teamPurses;
     const tournaments = [...(Array.isArray(body.tournaments) ? body.tournaments : []), ...(body.tournament ? [body.tournament] : [])];
     for (const item of tournaments) await saveTournament(client, item, req.user);
     await saveEntries(client, 'teams', [...(Array.isArray(body.teams) ? body.teams : []), ...(body.team ? [body.team] : [])], req.user.id);
@@ -413,6 +414,30 @@ app.post('/api/db/sync', requireUser, async (req, res) => {
       if (body.tournamentId) {
         if (!await owns(body.tournamentId, req.user.id, client)) throw Object.assign(new Error('Rules are outside your tournament'), { status: 403 });
         await client.query("UPDATE tournaments SET data=jsonb_set(data,'{rules}',$2::jsonb),updated_at=now() WHERE id=$1", [body.tournamentId, JSON.stringify(body.rules)]);
+        if (body.applyPurseToTeams === true) {
+          const amount = r.pursePerTeam;
+          if (!Number.isSafeInteger(amount) || body.tournament?.id !== body.tournamentId || body.tournament.totalPursePerTeam !== amount) {
+            throw Object.assign(new Error('Invalid tournament purse'), { status: 400 });
+          }
+          const { rows } = await client.query(`
+            WITH spending AS (
+              SELECT data->>'soldToTeamId' AS team_id,
+                sum((data->>'soldPrice')::numeric - coalesce((data->>'saleBonus')::numeric, 0)) AS spent
+              FROM players WHERE tournament_id=$1 AND data->>'status'='SOLD'
+              GROUP BY data->>'soldToTeamId'
+            ), purses AS (
+              SELECT t.id, $2::numeric - coalesce(s.spent, 0) AS remaining
+              FROM teams t LEFT JOIN spending s ON s.team_id=t.id WHERE t.tournament_id=$1
+            )
+            UPDATE teams t SET data=t.data || jsonb_build_object('totalPurse', $2::numeric, 'remainingPurse', p.remaining)
+            FROM purses p WHERE t.tournament_id=$1 AND t.id=p.id
+            RETURNING t.id, t.data->'totalPurse' AS "totalPurse", t.data->'remainingPurse' AS "remainingPurse"
+          `, [body.tournamentId, amount]);
+          if (rows.some(team => team.remainingPurse < 0)) {
+            throw Object.assign(new Error('The new purse is below what a team has already spent.'), { status: 400 });
+          }
+          teamPurses = rows;
+        }
       }
       if (!body.tournamentId) await client.query('INSERT INTO organizer_settings(organizer_id,rules) VALUES($1,$2) ON CONFLICT(organizer_id) DO UPDATE SET rules=excluded.rules', [req.user.id, body.rules]);
     }
@@ -422,7 +447,8 @@ app.post('/api/db/sync', requireUser, async (req, res) => {
       await client.query('INSERT INTO tournament_live_state(tournament_id,data) VALUES($1,$2) ON CONFLICT(tournament_id) DO UPDATE SET data=excluded.data', [tournamentId, { ...body.liveState, deadlineAt: null }]);
     }
     await client.query('COMMIT');
-    res.json({ success: true });
+    if (teamPurses) publishAuctionUpdate(body.tournamentId);
+    res.json({ success: true, teamPurses });
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
 });

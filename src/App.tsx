@@ -1333,9 +1333,38 @@ function AppContent() {
       {isTournamentModalOpen && (<TournamentModal
         isOpen={isTournamentModalOpen}
         initialData={editingTournamentData}
-        onSave={(data) => {
+        onSave={async (data, applyPurse) => {
           if (editingTournamentData) {
-            handleUpdateTournament(data as Tournament);
+            const updated = data as Tournament;
+            if (!applyPurse) {
+              handleUpdateTournament(updated);
+              return;
+            }
+            await dbService.flushSync();
+            const result = await requestJson('/api/db/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tournament: updated, tournamentId: updated.id, rules: updated.rules, applyPurseToTeams: true }),
+            });
+            const purses = new Map<string, Pick<Team, 'totalPurse' | 'remainingPurse'>>(
+              result.teamPurses.map((team: Team) => [team.id, team]),
+            );
+            mutationRevision.current++;
+            const applyPurses = (team: Team) => {
+              const purse = team.tournamentId === updated.id && purses.get(team.id);
+              return purse ? { ...team, totalPurse: purse.totalPurse, remainingPurse: purse.remainingPurse } : team;
+            };
+            setTeams(prev => {
+              serverTeams.current = JSON.stringify(JSON.parse(serverTeams.current || '[]').map(applyPurses));
+              return prev.map(applyPurses);
+            });
+            const applyTournament = (item: Tournament) => item.id === updated.id ? updated : item;
+            setTournaments(prev => {
+              serverTournaments.current = JSON.stringify(JSON.parse(serverTournaments.current || '[]').map(applyTournament));
+              return prev.map(applyTournament);
+            });
+            if (updated.id === activeTournamentId && updated.rules) setRules(updated.rules);
+            syncEngine.broadcast({ type: 'TOURNAMENT_UPDATED', payload: { tournament: updated } });
           } else {
             handleCreateTournament(data);
           }
