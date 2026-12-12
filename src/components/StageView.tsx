@@ -11,12 +11,13 @@ import { PlayerCard3D } from './PlayerCard3D';
 import { StageAuctionSummary, type CorrectUnsoldPlayer } from './StageAuctionSummary';
 import { StageBidControls } from './StageBidControls';
 import { StagePlayerSearch } from './StagePlayerSearch';
-import { StageShortcutSettings, defaultStageShortcuts } from './StageShortcutSettings';
+import { StageShortcutSettings, defaultStageShortcuts, getDeskShortcuts } from './StageShortcutSettings';
 import { StageTeamBalance } from './StageTeamBalance';
 import { TeamLogo } from './TeamLogo';
 
 interface StageViewProps {
   tournamentName?: string;
+  onBackToDesk?: () => void;
   stageShortcuts?: StageShortcuts;
   onSaveStageShortcuts?: (shortcuts: StageShortcuts) => void;
   tournamentId?: string;
@@ -56,7 +57,7 @@ const stageRoleLabels: Record<Player['role'], string> = {
 
 
 export const StageView: React.FC<StageViewProps> = ({
-  stageShortcuts, onSaveStageShortcuts, tournamentName = 'Live Auction', tournamentId, paused, manualAuction, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
+  stageShortcuts, onSaveStageShortcuts, onBackToDesk, tournamentName = 'Live Auction', tournamentId, paused, manualAuction, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
   isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onCorrectUnsold, onNextPlayer, onSelectPlayer, onSetHistoryHidden,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -71,7 +72,7 @@ export const StageView: React.FC<StageViewProps> = ({
   }, [isSold, lastSoldInfo]);
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const shortcuts = { ...defaultStageShortcuts, ...stageShortcuts };
+  const shortcuts = onBackToDesk ? getDeskShortcuts(allTeams, stageShortcuts) : { ...defaultStageShortcuts, ...stageShortcuts };
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       const key = event.key.toUpperCase();
@@ -98,6 +99,7 @@ export const StageView: React.FC<StageViewProps> = ({
   const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} teams={allTeams} players={allPlayers} playerBonuses={playerBonuses} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy} onBid={onPlaceBid} shortcuts={shortcuts} /> : null;
 
   const toolbar = <div className="stage-share flex flex-wrap items-center justify-end gap-2">
+    {onBackToDesk && <div><button type="button" onClick={onBackToDesk} className="btn btn-ghost">Back to desk</button></div>}
     <button onClick={() => setSummaryOpen(true)} className="btn btn-ghost"><ListChecks className="w-4 h-4" />{soldCount}/{allPlayers.length} sold</button>
     {controls && tournamentId && onSelectPlayer && <StagePlayerSearch key={tournamentId} tournamentId={tournamentId} players={allPlayers} currentPlayer={currentPlayer} currentBid={currentBid} busy={auctionBusy} currency={rules?.currency ?? currency} onSelectPlayer={onSelectPlayer} />}
     {rules && <StageTeamBalance teams={allTeams} players={allPlayers} rules={rules} currentPlayer={currentPlayer} playerBonuses={playerBonuses} />}

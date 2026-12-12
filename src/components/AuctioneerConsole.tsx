@@ -1,16 +1,21 @@
 import { playerDisplayName, playerNumberQuery } from '../../shared/playerNumber.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Check, Gavel, Keyboard, ListOrdered, Pause, Play, Search, Shield, Shuffle, Sparkles, Undo2, Users, X, Zap } from 'lucide-react';
+import { Ban, Check, Gavel, ListOrdered, Pause, Play, Search, Shield, Shuffle, Sparkles, Tv, Undo2, Users, X, Zap } from 'lucide-react';
 import { getBidBudget, withSlotReserve } from '../../shared/auctionBudget.js';
-import { AuctionRules, Player, PlayerBonus, Team } from '../types';
+import { AuctionRules, Player, PlayerBonus, StageShortcuts, Team } from '../types';
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
-import { ask, Empty, Hint, notify } from '../ui/kit';
+import { ask, Empty, notify } from '../ui/kit';
 import { PlayerAuctionHistory } from './PlayerAuctionHistory';
 import { TeamLogo } from './TeamLogo';
 import { AuctionBalanceDialog } from './AuctionBalanceDialog';
+import { StageShortcutSettings, getDeskShortcuts } from './StageShortcutSettings';
+import { StageTeamBalance } from './StageTeamBalance';
 
 interface AuctioneerConsoleProps {
+  stageShortcuts?: StageShortcuts;
+  onSaveStageShortcuts: (shortcuts: StageShortcuts) => void;
+  onShowPresentation: () => void;
   currentPlayer: Player | null;
   currentBid: number;
   deadlineAt?: number | null;
@@ -45,7 +50,7 @@ interface AuctioneerConsoleProps {
 const roleName: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
 export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
-  paused, manualAuction, onPause, onResume, onToggleManual, currentPlayer, currentBid, deadlineAt, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, lastSoldInfo,
+  stageShortcuts, onSaveStageShortcuts, onShowPresentation, paused, manualAuction, onPause, onResume, onToggleManual, currentPlayer, currentBid, deadlineAt, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, lastSoldInfo,
   playerBonuses, onAdjustPurse, onSetPlayerBonus, onReverseSale, onPlaceBid, onSold, onUnsold, onUndoBid, onSelectPlayer, onRandomDraw, onOpenFortuneWheel, onLaunchAcceleratedRound, onOpenPlayers, onOpenTeams,
 }) => {
   const baseStep = rules.bidIncrement || currentPlayer?.basePrice || 20000;
@@ -119,17 +124,29 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
     onUnsold();
   };
 
-  // One-key operation for a fast live desk. Bids are direct; selling asks first.
+  const shortcuts = getDeskShortcuts(allTeams, stageShortcuts);
+
+  // Keyboard sales retain the desk's confirmation before committing.
   useEffect(() => {
     const onKey = async (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (event.repeat || event.isComposing || target.isContentEditable || event.metaKey || event.ctrlKey || event.altKey || queueOpen || roundOpen || balanceMode || document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      const key = event.key.toLowerCase();
-      if (/^[1-9]$/.test(key)) { const team = allTeams[Number(key) - 1]; if (team) bid(team); }
-      else if (key === 'z' && currentBid > 0 && !locked) onUndoBid();
-      else if (key === 'n' && currentBid === 0 && !locked) onRandomDraw();
-      else if (key === 'u') void pass();
-      else if (key === 's' && hasBid && !locked && await ask({ title: `Sell to ${leadingTeam?.name}?`, body: price(currentBid), confirmLabel: 'Sold' })) sell();
+      const key = event.key.toUpperCase();
+      if (!/^[A-Z0-9]$/.test(key) || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+      if (queueOpen || roundOpen || balanceMode || document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]')) return;
+
+      const matches = Object.entries(shortcuts).filter(([, shortcut]) => shortcut === key);
+      if (matches.length !== 1 || locked) return;
+      event.preventDefault();
+      const [action] = matches[0];
+      if (action === 'undo' && currentPlayer && currentBid > 0) onUndoBid();
+      else if (action === 'next' && currentBid === 0) onRandomDraw();
+      else if (action === 'unsold') void pass();
+      else if (action === 'sold' && hasBid && await ask({ title: `Sell to ${leadingTeam?.name}?`, body: price(currentBid), confirmLabel: 'Sold' })) sell();
+      else if (action.startsWith('team:')) {
+        const team = allTeams.find(team => action === `team:${team.id}`);
+        if (team) bid(team);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -137,7 +154,10 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
   if (allTeams.length === 0) {
     return <Empty icon={Shield} title="Add teams to start" actions={
-      <button className="btn btn-primary" onClick={onOpenTeams}>Add teams</button>
+      <>
+        <button className="btn btn-primary" onClick={onOpenTeams}>Add teams</button>
+        <button type="button" className="btn btn-ghost" onClick={onShowPresentation}><Tv className="w-4 h-4" />Presentation</button>
+      </>
     } />;
   }
 
@@ -148,6 +168,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
           {paused ? 'Auction paused' : 'Auction running'}
         </p>
         <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-ghost" onClick={onShowPresentation}><Tv className="w-4 h-4" />Presentation</button>
           <button type="button" className="btn btn-ghost" aria-pressed={manualAuction} disabled={busy || paused} onClick={onToggleManual}>
             Single-laptop mode {manualAuction ? 'on' : 'off'}
           </button>
@@ -160,7 +181,8 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-bold text-slate-300"><span className="text-white">{soldCount}</span> sold · <span className="text-white">{available.length}</span> waiting · <span className="text-white">{unsoldCount}</span> unsold</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Hint label="Keyboard shortcuts" text={<span className="flex items-start gap-2"><Keyboard className="w-4 h-4 shrink-0" /><span>1–9 bid for team · S sold · U unsold · Z undo · N next player</span></span>} />
+          <StageShortcutSettings teams={allTeams} shortcuts={shortcuts} onSave={onSaveStageShortcuts} />
+          <StageTeamBalance teams={allTeams} players={allPlayers} rules={rules} currentPlayer={currentPlayer} playerBonuses={playerBonuses} />
           <button onClick={() => setBalanceMode('purse')} disabled={locked} className="btn btn-ghost">Adjust balance</button>
           {currentPlayer && <button onClick={() => setBalanceMode('bonus')} disabled={locked} className="btn btn-ghost">Player bonus</button>}
           {onOpenFortuneWheel && <button onClick={onOpenFortuneWheel} disabled={locked || currentBid > 0} className="btn btn-ghost"><Sparkles className="w-4 h-4" />Wheel</button>}
@@ -215,17 +237,18 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
 
         {/* Team tiles: one tap places the bid */}
         <section aria-label="Tap a team to bid" className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
-          {allTeams.map((team, index) => {
+          {allTeams.map(team => {
+            const shortcut = shortcuts[`team:${team.id}`];
             const budget = budgets.get(team.id)!;
             const reason = blockReason(team);
             const leading = leadingTeam?.id === team.id;
-            return <button key={team.id} onClick={() => bid(team)} disabled={locked || !!reason} aria-description={reason || undefined} aria-label={`Bid ${price(nextBid)} for ${team.name}`}
+            return <button key={team.id} onClick={() => bid(team)} disabled={locked || !!reason} aria-keyshortcuts={shortcut || undefined} aria-description={reason || undefined} aria-label={`Bid ${price(nextBid)} for ${team.name}`}
               className={`relative tile text-left p-3 min-h-[104px] transition-colors enabled:hover:bg-obsidian-800 enabled:active:translate-y-px disabled:opacity-40 ${leading ? '!border-gold-400' : ''}`}>
               <span aria-hidden className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: team.colorHex }} />
               <span className="flex items-center gap-2 pl-1.5">
                 <TeamLogo logo={team.logo} name={team.name} className="w-8 h-8 text-2xl" />
                 <span className="font-display text-2xl font-extrabold leading-tight text-white truncate">{team.shortCode || team.name}</span>
-                {index < 9 && <kbd className="hidden lg:block ml-auto caption text-[11px] font-bold text-slate-500">{index + 1}</kbd>}
+                {shortcut && <kbd className="ml-auto caption text-[11px] font-bold text-slate-400">{shortcut}</kbd>}
               </span>
               <span className="mt-2 block pl-1.5 text-xs text-slate-400">Left <strong className="font-bold text-slate-100">{price(team.remainingPurse)}</strong></span>
               <span className="block pl-1.5 text-xs text-slate-400">{reason ? <strong className="font-bold text-amber-300">{reason}</strong> : leading ? <strong className="font-bold text-gold-400">Leading</strong> : <>Max {price(budget.maxBid)}</>} · {budget.bought}/{rules.maxPlayersPerTeam}</span>
@@ -241,7 +264,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {available.length > 0 && <>
             <button onClick={() => onSelectPlayer(available[0])} disabled={locked} className="btn btn-primary min-h-12 text-base"><Gavel className="w-5 h-5" />Call lot {available[0].lotOrder || 1}</button>
-            <button onClick={onRandomDraw} disabled={locked} className="btn btn-ghost min-h-12"><Shuffle className="w-4 h-4" />Random</button>
+            <button onClick={onRandomDraw} aria-keyshortcuts={shortcuts.next || undefined} title={shortcuts.next ? `Next player (${shortcuts.next})` : undefined} disabled={locked} className="btn btn-ghost min-h-12"><Shuffle className="w-4 h-4" />Random</button>
           </>}
           {!available.length && unsoldCount > 0 && onLaunchAcceleratedRound && <button onClick={() => setRoundOpen(true)} className="btn btn-primary min-h-12 text-base"><Zap className="w-5 h-5" />Start next round with all unsold players</button>}
         </div>
@@ -262,9 +285,9 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
       {/* Always-reachable hammer bar */}
       {currentPlayer && <div className="fixed z-30 inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] md:bottom-0 md:left-16 xl:left-56 border-t border-white/10 bg-obsidian-900/95 backdrop-blur-lg p-2.5 sm:p-3">
         <div className="max-w-[1500px] mx-auto grid grid-cols-[1fr_1fr_2.2fr] sm:flex items-stretch gap-2 sm:justify-end">
-          <button onClick={onUndoBid} disabled={locked || currentBid <= 0} className="btn btn-ghost min-h-14 sm:px-5"><Undo2 className="w-5 h-5" /><span className="hidden sm:inline">Undo</span><span className="sm:hidden sr-only">Undo</span></button>
-          <button onClick={() => void pass()} disabled={locked} className="btn min-h-14 sm:px-5 bg-red-500/15 border border-red-500/40 text-red-200 hover:bg-red-500/25"><Ban className="w-5 h-5" />Unsold</button>
-          <button onClick={sell} disabled={locked || !hasBid} className="btn min-h-14 min-w-0 sm:min-w-72 bg-emerald-500 hover:bg-emerald-400 text-black text-lg font-extrabold disabled:bg-white/5 disabled:text-slate-500"><Gavel className="w-5 h-5 shrink-0" /><span className="truncate">SOLD{hasBid ? ` · ${leadingTeam?.shortCode || leadingTeam?.name}` : ''}</span></button>
+          <button onClick={onUndoBid} aria-keyshortcuts={shortcuts.undo || undefined} title={shortcuts.undo ? `Undo (${shortcuts.undo})` : undefined} disabled={locked || currentBid <= 0} className="btn btn-ghost min-h-14 sm:px-5"><Undo2 className="w-5 h-5" /><span className="hidden sm:inline">Undo</span><span className="sm:hidden sr-only">Undo</span></button>
+          <button onClick={() => void pass()} aria-keyshortcuts={shortcuts.unsold || undefined} title={shortcuts.unsold ? `Unsold (${shortcuts.unsold})` : undefined} disabled={locked} className="btn min-h-14 sm:px-5 bg-red-500/15 border border-red-500/40 text-red-200 hover:bg-red-500/25"><Ban className="w-5 h-5" />Unsold</button>
+          <button onClick={sell} aria-keyshortcuts={shortcuts.sold || undefined} title={shortcuts.sold ? `Sold (${shortcuts.sold})` : undefined} disabled={locked || !hasBid} className="btn min-h-14 min-w-0 sm:min-w-72 bg-emerald-500 hover:bg-emerald-400 text-black text-lg font-extrabold disabled:bg-white/5 disabled:text-slate-500"><Gavel className="w-5 h-5 shrink-0" /><span className="truncate">SOLD{hasBid ? ` · ${leadingTeam?.shortCode || leadingTeam?.name}` : ''}</span></button>
         </div>
       </div>}
 

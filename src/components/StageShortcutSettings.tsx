@@ -3,6 +3,19 @@ import { Keyboard, X } from 'lucide-react';
 import type { StageShortcuts, Team } from '../types';
 
 export const defaultStageShortcuts = { undo: 'Z', unsold: 'C', next: 'V', sold: 'X' };
+export function getDeskShortcuts(teams: Team[], saved?: StageShortcuts): StageShortcuts {
+  if (saved && Object.keys(saved).length) {
+    const shortcuts: StageShortcuts = { ...defaultStageShortcuts, ...saved };
+    return Object.fromEntries(Object.entries(shortcuts).filter(([action]) =>
+      !action.startsWith('team:') || teams.some(team => action === `team:${team.id}`),
+    ));
+  }
+  return {
+    ...defaultStageShortcuts, sold: 'S', unsold: 'U', next: 'N',
+    ...Object.fromEntries(teams.slice(0, 9).map((team, index) => [`team:${team.id}`, String(index + 1)])),
+  };
+}
+
 const shortcutKeys = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
 const auctionActions = [
   { id: 'undo', label: 'Undo' },

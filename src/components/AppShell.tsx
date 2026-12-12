@@ -50,6 +50,7 @@ const groups: NavGroup[] = [
 ];
 
 interface AppShellProps {
+  deskPresentation?: boolean;
   mode: ViewMode;
   onSelect: (mode: ViewMode) => void;
   tournament: Tournament;
@@ -77,7 +78,7 @@ function usePopover() {
   return { open, setOpen, ref };
 }
 
-export function AppShell({ mode, onSelect, tournament, tournaments, user, onSelectTournament, onCreateTournament, onOpenBackup, onOpenWheel, onLogout, children }: AppShellProps) {
+export function AppShell({ mode, deskPresentation, onSelect, tournament, tournaments, user, onSelectTournament, onCreateTournament, onOpenBackup, onOpenWheel, onLogout, children }: AppShellProps) {
   const hasTournament = !!tournament.id;
   const [theme, setTheme] = useState(getThemePreference);
   const [sound, setSound] = useState(sounds.enabled);
@@ -127,7 +128,7 @@ export function AppShell({ mode, onSelect, tournament, tournaments, user, onSele
     <MenuRow icon={LogOut} label="Sign out" danger onClick={() => { account.setOpen(false); onLogout(); }} />
   </>;
 
-  return <div data-auction-theme={theme} className={`min-h-screen bg-obsidian-950 text-slate-100 ${mode === 'STAGE' ? 'stage-mode' : ''}`}>
+  return <div data-auction-theme={theme} className={`min-h-screen bg-obsidian-950 text-slate-100 ${mode === 'STAGE' || deskPresentation ? 'stage-mode' : ''}`}>
     {/* Desktop rail */}
     <aside className={`app-rail hidden md:flex fixed inset-y-0 left-0 z-40 flex-col border-r border-white/10 bg-obsidian-900 ${compactRail ? 'w-16' : 'w-16 xl:w-56'}`}>
       <button onClick={() => go(hasTournament ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS')} className="h-16 shrink-0 flex items-center gap-2.5 px-4 border-b border-white/10 text-left" aria-label="Go to home">

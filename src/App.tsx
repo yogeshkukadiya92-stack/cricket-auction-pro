@@ -180,6 +180,9 @@ function AppContent() {
     return 'TOURNAMENT_OVERVIEW';
   });
 
+  const [deskPresentation, setDeskPresentation] = useState(false);
+  useEffect(() => { setDeskPresentation(false); }, [viewMode, activeTournamentId]);
+
   const selectViewMode = (mode: ViewMode) => {
     if (!tournament.id && !['TOURNAMENTS', 'ADMIN_PANEL', 'ORGANIZER_PROFILE'].includes(mode)) { setViewMode('TOURNAMENTS'); return; }
     if (mode === 'ADMIN_PANEL' && currentUser?.role !== 'ADMIN') return;
@@ -1124,6 +1127,7 @@ function AppContent() {
   return (
     <AppShell
       mode={viewMode}
+      deskPresentation={viewMode === 'AUCTIONEER' && deskPresentation && !showAuctionWelcome}
       onSelect={selectViewMode}
       tournament={tournament}
       tournaments={visibleTournaments}
@@ -1219,8 +1223,10 @@ function AppContent() {
           </section>
         )}
 
-        {viewMode === 'STAGE' && !showAuctionWelcome && (
+        {(viewMode === 'STAGE' || (viewMode === 'AUCTIONEER' && deskPresentation)) && !showAuctionWelcome && (
           <StageView
+            key={tournament.id}
+            onBackToDesk={viewMode === 'AUCTIONEER' ? () => setDeskPresentation(false) : undefined}
             stageShortcuts={tournament.stageShortcuts}
             onSaveStageShortcuts={stageShortcuts => handleUpdateTournament({ ...tournament, stageShortcuts }, false)}
             paused={auctionPaused}
@@ -1253,8 +1259,12 @@ function AppContent() {
           />
         )}
 
-        {viewMode === 'AUCTIONEER' && !showAuctionWelcome && (
+        {viewMode === 'AUCTIONEER' && !deskPresentation && !showAuctionWelcome && (
           <AuctioneerConsole
+            key={tournament.id}
+            stageShortcuts={tournament.stageShortcuts}
+            onSaveStageShortcuts={stageShortcuts => handleUpdateTournament({ ...tournament, stageShortcuts }, false)}
+            onShowPresentation={() => setDeskPresentation(true)}
             paused={auctionPaused}
             manualAuction={manualAuction}
             onPause={() => { void runAuctionCommand('PAUSE'); }}
