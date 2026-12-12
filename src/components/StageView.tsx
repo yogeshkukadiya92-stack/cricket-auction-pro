@@ -140,7 +140,7 @@ export const StageView: React.FC<StageViewProps> = ({
                 </div>
               </div>
               : <p className="mt-4 font-display text-3xl font-extrabold text-slate-400">Waiting for first bid</p>}
-            <div className="mt-3"><PlayerAuctionHistory tournamentId={tournamentId} playerId={displayPlayer.id} /></div>
+            <div className="mt-3"><PlayerAuctionHistory tournamentId={tournamentId} playerId={displayPlayer.id} canHide /></div>
           </div>
 
           {bidsHistory.length > 0 && <ol aria-label="Recent bids" className="flex gap-2 overflow-x-auto cap-scroll-hide border-t border-white/10 px-5 py-3">
