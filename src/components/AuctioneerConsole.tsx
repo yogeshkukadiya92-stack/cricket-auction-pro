@@ -204,19 +204,19 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
               <p className="text-xs font-extrabold text-gold-400">Lot {currentPlayer.lotOrder || '–'}{currentPlayer.category === 'MARQUEE' ? ' · Marquee' : currentPlayer.category === 'ACCELERATED' ? ' · Unsold round' : ''}</p>
               <h1 className="font-display text-4xl sm:text-5xl font-extrabold leading-tight text-white break-words">{playerDisplayName(currentPlayer)}</h1>
               <p className="mt-1 text-sm font-semibold text-slate-300">{roleName[currentPlayer.role] || currentPlayer.role}{currentPlayer.city ? ` · ${currentPlayer.city}` : ''}</p>
-              <dl className="mt-2 flex gap-4 text-sm">
+              <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <div><dt className="caption text-[11px] text-slate-400">Runs</dt><dd className="font-bold text-white">{currentPlayer.stats?.runs ?? 0}</dd></div>
                 <div><dt className="caption text-[11px] text-slate-400">Wkts</dt><dd className="font-bold text-white">{currentPlayer.stats?.wickets ?? 0}</dd></div>
                 <div><dt className="caption text-[11px] text-slate-400">Base</dt><dd className="font-bold text-white">{price(currentPlayer.basePrice)}</dd></div>
               </dl>
             </div>
           </div>
-          <div className="relative border-t md:border-t-0 md:border-l border-white/10 p-4 sm:p-5 flex flex-col justify-center min-w-0" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}22` } : undefined}>
+          <div className="relative border-t md:border-t-0 md:border-l border-white/10 p-4 sm:p-5 flex flex-col justify-center min-w-0">
             <p className="text-xs font-extrabold text-slate-300">{hasBid ? 'Highest bid' : 'Opening bid'}</p>
             {!paused && (!manualAuction && !deadlineAt && !currentBid
                 ? <button className="btn btn-primary" disabled={locked} onClick={() => onSelectPlayer(currentPlayer)}>Open bidding</button>
                 : !currentBid && <p className="text-sm text-slate-300">Waiting for first bid</p>)}
-            <p key={currentBid} className="cap-bid score text-6xl sm:text-7xl xl:text-8xl leading-tight text-white truncate">{price(hasBid ? currentBid : currentPlayer.basePrice)}</p>
+            <p className="score text-[clamp(2.25rem,11vw,3.75rem)] sm:text-7xl xl:text-8xl leading-tight text-white truncate">{price(hasBid ? currentBid : currentPlayer.basePrice)}</p>
             <div className="mt-2 flex items-center gap-2 min-h-8">
               {leadingTeam ? <><TeamLogo logo={leadingTeam.logo} name={leadingTeam.name} className="w-7 h-7 text-xl" /><span className="font-extrabold text-white truncate">{leadingTeam.name}</span></> : <span className="text-sm font-semibold text-slate-400">No bids yet</span>}
             </div>

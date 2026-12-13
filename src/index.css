@@ -98,18 +98,13 @@
   60% { opacity: 1; transform: scale(0.96) rotate(-6deg); }
   100% { opacity: 1; transform: scale(1) rotate(-6deg); }
 }
-@keyframes cap-bid {
-  0% { transform: translateY(10px); opacity: 0.2; }
-  100% { transform: none; opacity: 1; }
-}
 .cap-rise { animation: cap-rise 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .cap-stamp { animation: cap-stamp 0.42s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.cap-bid { animation: cap-bid 0.22s ease-out both; }
 .cap-border-flow { background-size: 200% 100%; animation: cap-border-flow 2.4s linear infinite; }
 .cap-scroll-hide { scrollbar-width: none; }
 .cap-scroll-hide::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .cap-rise, .cap-border-flow, .cap-stamp, .cap-bid, .animate-bounce, .animate-pulse, .animate-float, .animate-beam { animation: none; }
+  .cap-rise, .cap-border-flow, .cap-stamp, .animate-bounce, .animate-pulse, .animate-float, .animate-beam { animation: none; }
 }
 
 @media print {

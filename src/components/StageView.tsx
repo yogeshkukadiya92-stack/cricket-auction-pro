@@ -101,9 +101,9 @@ export const StageView: React.FC<StageViewProps> = ({
   const toolbar = <div className="stage-share flex flex-wrap items-center justify-end gap-2">
     {onBackToDesk && <div><button type="button" onClick={onBackToDesk} className="btn btn-ghost">Back to desk</button></div>}
     <button onClick={() => setSummaryOpen(true)} className="btn btn-ghost"><ListChecks className="w-4 h-4" />{soldCount}/{allPlayers.length} sold</button>
-    {controls && tournamentId && onSelectPlayer && <StagePlayerSearch key={tournamentId} tournamentId={tournamentId} players={allPlayers} currentPlayer={currentPlayer} currentBid={currentBid} busy={auctionBusy} currency={rules?.currency ?? currency} onSelectPlayer={onSelectPlayer} />}
+    {controls && tournamentId && onSelectPlayer && <StagePlayerSearch key={`search-${tournamentId}`} tournamentId={tournamentId} players={allPlayers} currentPlayer={currentPlayer} currentBid={currentBid} busy={auctionBusy} currency={rules?.currency ?? currency} onSelectPlayer={onSelectPlayer} />}
     {rules && <StageTeamBalance teams={allTeams} players={allPlayers} rules={rules} currentPlayer={currentPlayer} playerBonuses={playerBonuses} />}
-    {controls && onSaveStageShortcuts && <StageShortcutSettings key={tournamentId} teams={allTeams} shortcuts={shortcuts} onSave={onSaveStageShortcuts} />}
+    {controls && onSaveStageShortcuts && <StageShortcutSettings key={`shortcuts-${tournamentId}`} teams={allTeams} shortcuts={shortcuts} onSave={onSaveStageShortcuts} />}
     {controls && (onUndoBid || onUnsold || onNextPlayer || onSold) && <div role="group" aria-label="Auction actions" className="flex flex-wrap items-center gap-1.5 [&>.btn]:px-2.5">
       {onUndoBid && <button type="button" aria-label="Undo" aria-keyshortcuts={shortcuts.undo || undefined} title={shortcuts.undo ? `Undo (${shortcuts.undo})` : undefined} disabled={auctionBusy || !currentPlayer || currentBid <= 0} onClick={onUndoBid} className="btn btn-ghost"><Undo2 className="w-4 h-4" /><span className="hidden sm:inline">Undo</span>{shortcuts.undo && <kbd aria-hidden="true" className="hidden rounded border border-current px-1 text-[10px] xl:inline">{shortcuts.undo}</kbd>}</button>}
       {onUnsold && <button type="button" aria-label="Unsold" aria-keyshortcuts={shortcuts.unsold || undefined} title={shortcuts.unsold ? `Unsold (${shortcuts.unsold})` : undefined} disabled={auctionBusy || !currentPlayer} onClick={async () => { if (!currentBid || await ask({ title: 'Mark unsold?', body: 'The current bids will be discarded.', confirmLabel: 'Mark unsold', danger: true })) onUnsold(); }} className="btn bg-red-500/15 border border-red-500/40 text-red-200"><Ban className="w-4 h-4" /><span className="hidden sm:inline">Unsold</span>{shortcuts.unsold && <kbd aria-hidden="true" className="hidden rounded border border-current px-1 text-[10px] xl:inline">{shortcuts.unsold}</kbd>}</button>}
@@ -165,7 +165,7 @@ export const StageView: React.FC<StageViewProps> = ({
               </p>
             </div>
             <p className="text-sm font-extrabold text-slate-300">{currentBid > 0 ? 'Highest bid' : 'Base price'}</p>
-            <p key={currentBid} className="cap-bid score leading-tight text-white text-[clamp(2.75rem,5.5vw,5.5rem)] truncate">{price(currentBid > 0 ? currentBid : currentPlayer.basePrice)}</p>
+            <p className="score leading-tight text-white text-[clamp(2.75rem,5.5vw,5.5rem)] truncate">{price(currentBid > 0 ? currentBid : currentPlayer.basePrice)}</p>
             {leadingTeam
               ? <div className="mt-4 flex items-center gap-4 min-w-0">
                 <span className="w-16 h-16 shrink-0 rounded-xl bg-obsidian-950/70 p-1.5 grid place-items-center overflow-hidden"><TeamLogo logo={leadingTeam.logo} name={leadingTeam.name} className="w-full h-full text-4xl" /></span>
