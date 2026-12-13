@@ -440,7 +440,6 @@ function AppContent() {
   const currentScope = useRef(bidKey);
   currentScope.current = bidKey;
   const auctionRevision = useRef('');
-  const [queuedCount, setQueuedCount] = useState(0);
   const readBids = (): { revision: string; bids: BidRecord[] } =>
     JSON.parse(sessionStorage.getItem(bidKey) || '{"revision":"","bids":[]}');
 
@@ -468,7 +467,6 @@ function AppContent() {
       auctionRevision.current = state.revision || '';
       const pending = readBids().bids;
       const latest = pending[pending.length - 1];
-      setQueuedCount(pending.length);
       if (latest && latest.playerId === state.currentPlayerId) {
         state = { ...state, currentBid: latest.amount, leadingTeam: teams.find(team => team.id === latest.teamId),
           bidsHistory: [...pending].reverse().concat((state.bidsHistory || []).filter((bid: BidRecord) => !pending.some(item => item.id === bid.id))) };
@@ -680,14 +678,11 @@ function AppContent() {
       if (rest.length && result?.liveState) {
         const revision = result.liveState.revision || '';
         sessionStorage.setItem(scope, JSON.stringify({ revision, bids: rest }));
-        if (currentScope.current === scope) {
-          auctionRevision.current = revision;
-          setQueuedCount(rest.length);
-        }
+        if (currentScope.current === scope) auctionRevision.current = revision;
         return true;
       }
       sessionStorage.removeItem(scope);
-      if (currentScope.current === scope) { setQueuedCount(0); applyAuctionSnapshot(result, activeTournamentId); }
+      if (currentScope.current === scope) applyAuctionSnapshot(result, activeTournamentId);
       return false;
     };
     const run = (async () => {
@@ -702,7 +697,7 @@ function AppContent() {
         if ((error as { status?: number }).status === 409) {
           const result = await requestJson(path + '/live');
           sessionStorage.removeItem(scope);
-          if (currentScope.current === scope) { setQueuedCount(0); applyAuctionSnapshot(result, activeTournamentId); }
+          if (currentScope.current === scope) applyAuctionSnapshot(result, activeTournamentId);
         }
         throw error;
       }
@@ -774,7 +769,6 @@ function AppContent() {
       queue.bids.push(record);
       sessionStorage.setItem(bidKey, JSON.stringify(queue));
       mutationRevision.current++;
-      setQueuedCount(queue.bids.length);
       setCurrentBid(amount);
       setLeadingTeam(team);
       setBidsHistory(prev => [record, ...prev]);
@@ -1166,7 +1160,6 @@ function AppContent() {
       onOpenWheel={() => setIsFortuneWheelOpen(true)}
       onLogout={handleLogout}
     >
-        {queuedCount > 0 && <div role="status" className="mb-2 text-sm text-amber-300">{queuedCount} local bid(s) awaiting server sync</div>}
         {saveMessage && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-950/60 px-4 py-2.5 text-sm text-amber-100">{saveMessage}<button onClick={() => dbService.flushSync().catch(() => {})} className="font-bold underline">Retry</button></div>}
         {viewMode === 'ADMIN_PANEL' && currentUser.role === 'ADMIN' && (
           <AdminPanelView
