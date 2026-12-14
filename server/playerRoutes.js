@@ -1,3 +1,4 @@
+import {mobilePlayerRoutes} from './mobilePlayer.js';
 // Player (mobile-number) accounts: sign in, see every tournament registration for that
 // mobile number, follow live auctions and browse the public player directory.
 // Player sessions use their own cookie so an organizer and a player can be signed in
@@ -38,6 +39,12 @@ export async function migratePlayerAccounts(pool) {
     CREATE UNIQUE INDEX IF NOT EXISTS player_profiles_public_id_idx ON player_profiles(public_id);
     DELETE FROM player_sessions WHERE expires_at < now();
   `);
+  if(process.env.EXPO_ACCESS_TOKEN)await pool.query('ALTER TABLE player_sessions ADD COLUMN IF NOT EXISTS push_token text, ADD COLUMN IF NOT EXISTS push_event text');
+}
+
+// An empty hash reserves the number until first setup or verified SMS activation.
+export async function provisionPlayerAccount(client, mobile) {
+  await client.query("INSERT INTO player_accounts(mobile,password_hash) VALUES($1,'') ON CONFLICT(mobile) DO NOTHING", [mobile]);
 }
 
 export function registerPlayerRoutes(app, { pool, limit, bad }) {
@@ -49,25 +56,32 @@ export function registerPlayerRoutes(app, { pool, limit, bad }) {
   const isRegistered = async mobile =>
     (await pool.query("SELECT 1 FROM players WHERE data->>'mobile'=$1 LIMIT 1", [mobile])).rowCount > 0;
 
-  async function startSession(res, mobile) {
+  async function createSession(mobile) {
     const token = randomBytes(32).toString('base64url');
     await pool.query(`INSERT INTO player_sessions(token_hash,mobile,expires_at) VALUES($1,$2,now()+interval '${SESSION_DAYS} days')`, [hashToken(token), mobile]);
+    return token;
+  }
+  async function startSession(res,mobile) {
+    const token=await createSession(mobile);
+    if(res.req.get("X-Player-Client")==="native"){res.json({success:true,token});return true;}
     res.cookie(PLAYER_COOKIE, token, { ...cookieOptions, maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 });
   }
 
   async function requirePlayer(req, res, next) {
-    const token = req.cookies[PLAYER_COOKIE];
+    const token = req.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] || req.cookies[PLAYER_COOKIE];
     if (!token) return bad(res, 401, 'Please sign in');
     const result = await pool.query(
-      "SELECT a.mobile FROM player_sessions s JOIN player_accounts a ON a.mobile=s.mobile WHERE s.token_hash=$1 AND s.expires_at>now() AND a.status='ACTIVE'",
+      `SELECT a.mobile,${process.env.EXPO_ACCESS_TOKEN?'s.push_token IS NOT NULL':'false'} AS alerts FROM player_sessions s JOIN player_accounts a ON a.mobile=s.mobile WHERE s.token_hash=$1 AND s.expires_at>now() AND a.status='ACTIVE'`,
       [hashToken(token)],
     );
     if (!result.rowCount) return bad(res, 401, 'Please sign in');
     req.playerMobile = result.rows[0].mobile;
+    req.alerts = result.rows[0].alerts;
     req.playerTokenHash = hashToken(token);
     next();
   }
 
+  mobilePlayerRoutes(app,{pool,limit,bad,readMobile,requirePlayer,createSession});
   // Every registration for a mobile number, joined with tournament, buying team and live lot.
   const registrationsFor = mobile => pool.query(`
     SELECT p.data - 'photoUrl' - 'paymentScreenshotUrl' - 'customData' AS player,
@@ -89,23 +103,26 @@ export function registerPlayerRoutes(app, { pool, limit, bad }) {
   app.post('/api/player/auth/check', limit, async (req, res) => {
     const mobile = readMobile(req.body?.mobile);
     if (!mobile) return bad(res, 400, 'Enter a valid 10-digit mobile number');
-    const account = await pool.query('SELECT status FROM player_accounts WHERE mobile=$1', [mobile]);
-    if (account.rowCount) return res.json({ success: true, next: account.rows[0].status === 'ACTIVE' ? 'LOGIN' : 'BLOCKED' });
+    const account = await pool.query("SELECT status, password_hash='' AS pending FROM player_accounts WHERE mobile=$1", [mobile]);
+    if (account.rowCount && (!account.rows[0].pending || account.rows[0].status !== 'ACTIVE')) return res.json({ success: true, next: account.rows[0].status === 'ACTIVE' ? 'LOGIN' : 'BLOCKED' });
     res.json({ success: true, next: await isRegistered(mobile) ? 'SETUP' : 'NOT_REGISTERED' });
   });
 
   app.post('/api/player/auth/setup', limit, async (req, res) => {
+    if(req.get('X-Player-Client')==='native' && process.env.TWILIO_VERIFY_SERVICE_SID)return bad(res,400,'Verify your number first');
     const mobile = readMobile(req.body?.mobile);
     const password = req.body?.password;
     if (!mobile) return bad(res, 400, 'Enter a valid 10-digit mobile number');
     if (!isValidPlayerPassword(password)) return bad(res, 400, `Password must be at least ${PLAYER_PASSWORD_MIN} characters`);
     if (!await isRegistered(mobile)) return bad(res, 404, 'This mobile number is not registered in any tournament');
     const created = await pool.query(
-      'INSERT INTO player_accounts(mobile,password_hash) VALUES($1,$2) ON CONFLICT(mobile) DO NOTHING RETURNING mobile',
+      `INSERT INTO player_accounts(mobile,password_hash) VALUES($1,$2)
+       ON CONFLICT(mobile) DO UPDATE SET password_hash=excluded.password_hash
+       WHERE player_accounts.password_hash='' AND player_accounts.status='ACTIVE' RETURNING mobile`,
       [mobile, await bcrypt.hash(password, 12)],
     );
     if (!created.rowCount) return bad(res, 409, 'An account already exists for this mobile number. Please sign in.');
-    await startSession(res, mobile);
+    if(await startSession(res, mobile))return;
     res.status(201).json({ success: true });
   });
 
@@ -114,14 +131,14 @@ export function registerPlayerRoutes(app, { pool, limit, bad }) {
     const password = String(req.body?.password || '');
     const account = mobile ? await pool.query('SELECT password_hash,status FROM player_accounts WHERE mobile=$1', [mobile]) : { rowCount: 0, rows: [] };
     const valid = await bcrypt.compare(password, account.rows[0]?.password_hash || DUMMY_HASH);
-    if (!account.rowCount || !valid) return bad(res, 401, 'Invalid mobile number or password');
+    if (!account.rows[0]?.password_hash || !valid) return bad(res, 401, 'Invalid mobile number or password');
     if (account.rows[0].status !== 'ACTIVE') return bad(res, 403, 'This player account is blocked');
-    await startSession(res, mobile);
+    if(await startSession(res, mobile))return;
     res.json({ success: true });
   });
 
   app.post('/api/player/auth/logout', async (req, res) => {
-    const token = req.cookies[PLAYER_COOKIE];
+    const token = req.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] || req.cookies[PLAYER_COOKIE];
     if (token) await pool.query('DELETE FROM player_sessions WHERE token_hash=$1', [hashToken(token)]);
     res.clearCookie(PLAYER_COOKIE, cookieOptions);
     res.json({ success: true });
@@ -148,6 +165,7 @@ export function registerPlayerRoutes(app, { pool, limit, bad }) {
     const latest = registrations.rows[0]?.player || {};
     res.json({
       success: true,
+      ...(req.get("X-Player-Client")==="native"?{alerts:req.alerts}:{}),
       player: { mobile: req.playerMobile, ...toPublicProfile(row?.public_id || null, row?.data || latest) },
       registrations: registrations.rows.map(r => toRegistrationSummary(toRow(r))),
     });
@@ -169,11 +187,12 @@ export function registerPlayerRoutes(app, { pool, limit, bad }) {
       JOIN players p ON p.data->>'mobile'=pp.mobile
       JOIN tournaments t ON t.id=p.tournament_id
       WHERE coalesce(p.data->>'approvalStatus','APPROVED')='APPROVED'
+        AND (NOT $5::boolean OR coalesce(t.data->>'visibility','') <> 'PRIVATE')
         AND ($1::text='' OR pp.data->>'name' ILIKE $1 OR coalesce(pp.data->>'city','') ILIKE $1)
         AND ($2::text='' OR pp.data->>'role'=$2)
       GROUP BY pp.mobile
       ORDER BY lower(pp.data->>'name'), pp.public_id
-      LIMIT $3 OFFSET $4`, [pattern, role, PAGE_SIZE, page * PAGE_SIZE]);
+      LIMIT $3 OFFSET $4`, [pattern, role, PAGE_SIZE, page * PAGE_SIZE, req.get("X-Player-Client")==="native"]);
     const total = result.rows[0]?.total || 0;
     res.json({
       success: true,
@@ -190,7 +209,9 @@ export function registerPlayerRoutes(app, { pool, limit, bad }) {
     if (!profile.rowCount) return bad(res, 404, 'Player not found');
     const { mobile, public_id: publicId, data } = profile.rows[0];
     const registrations = await registrationsFor(mobile);
-    const history = registrations.rows.map(r => toHistoryEntry(toRow(r))).filter(Boolean);
+    const history = registrations.rows
+      .filter(r => mobile === req.playerMobile || req.get("X-Player-Client") !== "native" || r.tournament.visibility !== "PRIVATE")
+      .map(r => toHistoryEntry(toRow(r))).filter(Boolean);
     const isMe = mobile === req.playerMobile;
     if (!history.length && !isMe) return bad(res, 404, 'Player not found');
     res.json({

@@ -1,3 +1,5 @@
+import {sendLotAlerts} from './mobilePlayer.js';
+import { registerLiveFeed } from "./liveFeed.js";
 import { registrationPayment } from '../shared/registrationPayment.js';
 import { mediaColumns, projectMedia, restoreMedia, compactLiveState, registerRecordMedia } from './recordMedia.js';
 import { bootstrapPlayersSql, projectPlayerMedia, restorePlayerMedia, registerBootstrapMedia } from './bootstrapMedia.js';
@@ -17,7 +19,7 @@ import { registerPublicDirectoryRoutes } from './publicDirectoryRoutes.js';
 import { registerOrganizerAccountRoutes } from './organizerAccountRoutes.js';
 import { registerRegistrationRoutes } from './registrationRoutes.js';
 import { normalizeMobile, isUploadedImage, hasRegistrationDeadlinePassed } from '../shared/registrationValidation.js';
-import { migratePlayerAccounts, registerPlayerRoutes } from './playerRoutes.js';
+import { migratePlayerAccounts, provisionPlayerAccount, registerPlayerRoutes } from './playerRoutes.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
@@ -322,12 +324,18 @@ app.get('/api/tournaments/:id/players/:playerId/history', requireUser, async (re
 });
 
 const invalidatePublicSummary = registerPublicSummaryRoutes(app, { pool });
-const publishAuctionUpdate = registerAuctionUpdates(app, {
+const emitAuctionUpdate = registerAuctionUpdates(app, {
   requireUser,
   owns,
   exists: async id => (await pool.query('SELECT 1 FROM tournaments WHERE id=$1', [id])).rowCount > 0,
   invalidatePublicSummary,
 });
+function publishAuctionUpdate(id, options) {
+  emitAuctionUpdate(id, options);
+  if (process.env.EXPO_ACCESS_TOKEN && !options?.bidOnly) {
+    sendLotAlerts(pool,id).catch(()=>console.warn('Player notification failed'));
+  }
+}
 registerPlayerCorrectionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate });
 
 app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
@@ -527,6 +535,7 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
     }
     await client.query('INSERT INTO players(tournament_id,id,data) VALUES($1,$2,$3)', [req.params.id, registered.id, registered]);
     await savePlayerProfile(client, registered);
+    await provisionPlayerAccount(client, mobile);
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
@@ -573,6 +582,7 @@ app.post('/api/db/import', requireUser, async (req, res) => {
   finally { client.release(); }
 });
 
+registerLiveFeed(app, pool);
 registerPlayerRoutes(app, { pool, limit, bad });
 app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }); });
 app.all('/api/*path', (_req, res) => bad(res, 404, 'Not found'));
