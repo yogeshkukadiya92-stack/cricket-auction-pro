@@ -11,12 +11,15 @@ export async function requestJson(url, options = {}, timeoutMs = 20000) {
     const { onEtag, ...fetchOptions } = options;
     const response = await fetch(url, { ...fetchOptions, signal: controller.signal });
     if (response.status === 304) return null;
-    const data = await response.json();
+    const data = await response.json().catch(error => {
+      if (response.ok || controller.signal.aborted) throw error;
+      return {}; // A proxy may return HTML on failure.
+    });
     if (!response.ok) throw Object.assign(new Error(data.error || `Request failed (${response.status}). Please retry.`), { status: response.status });
     if (response.headers.get('etag')) onEtag?.(response.headers.get('etag'));
     return data;
   } catch (error) {
-    if (timedOut) throw new Error('The server is taking too long. Check your connection and retry.');
+    if (timedOut) throw Object.assign(new Error('The server is taking too long. Check your connection and retry.'), { name: 'TimeoutError' });
     throw error;
   } finally {
     clearTimeout(timer);
@@ -32,4 +35,19 @@ export function createJsonPoller() {
     headers: { ...options.headers, ...(etag ? { 'If-None-Match': etag } : {}) },
     onEtag: value => { etag = value; },
   }, timeoutMs);
+}
+
+// Retry only this idempotent startup read. Never replay pending writes or login.
+export async function loadRoster(signal, timeoutMs = 20000) {
+  const read = () => requestJson('/api/db/bootstrap', { signal }, timeoutMs);
+  try {
+    return await read();
+  } catch (error) {
+    const temporary = [408, 500, 502, 503, 504].includes(error.status)
+      || error.name === 'TimeoutError' || error instanceof TypeError;
+    if (!temporary || signal?.aborted) throw error;
+    await new Promise(resolve => setTimeout(resolve, 350 + Math.random() * 300));
+    signal?.throwIfAborted();
+    return read();
+  }
 }

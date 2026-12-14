@@ -6,8 +6,12 @@ export const mediaPath = (tournamentId, playerId, field) => `/api/tournaments/${
 export const mediaFields = ['photoUrl', 'paymentScreenshotUrl'];
 
 // Project at the database: embedded images never enter the bootstrap response.
-export const bootstrapPlayersSql = `SELECT ${mediaColumns('players', 'p')}
-  FROM players p JOIN tournaments t ON t.id=p.tournament_id WHERE t.organizer_id=$1 OR $2`;
+export const bootstrapPlayersSql = `SELECT ${mediaColumns('players', 'record')}
+  FROM players p JOIN tournaments t ON t.id=p.tournament_id
+  -- Expand each image-heavy JSON object once for all media projections.
+  -- OFFSET 0 prevents PostgreSQL from inlining the expression per field.
+  CROSS JOIN LATERAL (SELECT p.data || '{}'::jsonb AS data OFFSET 0) record
+  WHERE t.organizer_id=$1 OR $2`;
 
 export function projectPlayerMedia(row) {
   // Accept legacy row projections as well as the shared compact projection.

@@ -1,3 +1,4 @@
+import { bootstrapPlayersSql, projectPlayerMedia } from '../server/bootstrapMedia.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -31,6 +32,11 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   const players=Array.from({length:1000},(_,i)=>({id:`p${String(i).padStart(4,'0')}`,tournamentId:'t1',name:`Player ${i}`,lotOrder:i+1001,mobile:`90000${String(i).padStart(5,'0')}`,status:'AVAILABLE',basePrice:100,photoUrl:image,paymentScreenshotUrl:image}));
   players[0].customData={uploaded:image,available:false};
   await pool.query('INSERT INTO players SELECT $1,x->>\'id\',x FROM jsonb_array_elements($2::jsonb) x',['t1',JSON.stringify(players)]);
+  const roster = (await pool.query(bootstrapPlayersSql, ['owner', false])).rows.map(projectPlayerMedia);
+  assert.equal(roster.length, 1000);
+  assert.ok(!JSON.stringify(roster).includes('base64'));
+  assert.equal(roster.find(p => p.id === players[0].id).customData.available, false);
+  assert.equal((await pool.query(bootstrapPlayersSql, ['other', false])).rowCount, 0);
   const owns=async(id,user,client=pool)=>!!(await client.query('SELECT id FROM tournaments WHERE id=$1 AND organizer_id=$2'+(client!==pool?' FOR UPDATE':''),[id,user])).rowCount;
   const requireUser=(req,res,next)=>{if(!req.headers['x-user'])return res.sendStatus(401);req.user={id:req.headers['x-user']};next();};
   const app=express();app.use(express.json());

@@ -415,8 +415,9 @@ function AppContent() {
       (!requestedId || cachedRoster.tournaments?.some((item: Tournament) => item.id === requestedId));
     if (hasCachedRoster) applyRoster(cachedRoster);
 
+    const controller = new AbortController();
     dbService.flushSync()
-      .then(() => dbService.fetchBootstrapData())
+      .then(() => cancelled ? null : dbService.fetchBootstrapData(controller.signal))
       .then((data) => {
         if (cancelled) return;
         if (data?.success) cacheSnapshot(cacheKey, data);
@@ -428,7 +429,7 @@ function AppContent() {
         if ((err as { status?: number }).status === 401) { cacheUser(null); setCurrentUser(null); return; }
         if (!hasCachedRoster) setDataError(err.message);
       });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [currentUser?.id]);
 
   useEffect(() => {

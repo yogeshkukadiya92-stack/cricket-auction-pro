@@ -1,5 +1,5 @@
 import { mergePending } from '../../shared/recordChanges.js';
-import { requestJson } from '../../shared/requestJson.js';
+import { requestJson, loadRoster } from '../../shared/requestJson.js';
 import { Tournament, Team, Player, AuctionRules } from '../types';
 
 export interface BootstrapResponse {
@@ -38,13 +38,14 @@ class DatabaseService {
   /**
    * Fetch only the authenticated organizer's data.
    */
-  public async fetchBootstrapData(): Promise<BootstrapResponse | null> {
+  public async fetchBootstrapData(signal?: AbortSignal): Promise<BootstrapResponse | null> {
     try {
-      const data: BootstrapResponse = await requestJson('/api/db/bootstrap');
+      const data: BootstrapResponse = await loadRoster(signal);
       this.isConnected = true;
       if (data.dbType) this.dbType = data.dbType;
       return data;
     } catch (err) {
+      if (signal?.aborted) throw err;
       console.error('Database API unavailable:', err);
       this.isConnected = false;
       throw err;

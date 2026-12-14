@@ -22,3 +22,24 @@ test('startup requests finish, report failures and time out even during body dow
   assert.equal(response.headers.get('content-encoding'), 'gzip');
   assert.deepEqual(await response.json(), result);
 });
+
+test('roster recovers once from a server error and respects session failures and cancellation', async t => {
+  const { loadRoster } = await import('../shared/requestJson.js');
+  const responses = [500, 200, 401, 503, 503];
+  const fetchMock = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/db/bootstrap');
+    const status = responses.shift();
+    return status === 503 ? new Response('Unavailable', { status }) : Response.json({ success: status === 200 }, { status });
+  });
+  assert.deepEqual(await loadRoster(), { success: true });
+  await assert.rejects(loadRoster(), { status: 401 });
+  await assert.rejects(loadRoster(), { status: 503 });
+  assert.equal(fetchMock.mock.callCount(), 5);
+  const controller = new AbortController();
+  fetchMock.mock.mockImplementation(async () => {
+    controller.abort();
+    throw new TypeError('offline');
+  });
+  await assert.rejects(loadRoster(controller.signal), /offline/);
+  assert.equal(fetchMock.mock.callCount(), 6);
+});
