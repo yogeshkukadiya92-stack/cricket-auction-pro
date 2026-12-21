@@ -20,7 +20,6 @@ export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onU
   const [minPlayers, setMinPlayers] = useState(rules.minPlayersPerTeam);
   const [maxPlayers, setMaxPlayers] = useState(rules.maxPlayersPerTeam);
   const [currency, setCurrency] = useState<CurrencyType>(rules.currency);
-  const [timerSeconds, setTimerSeconds] = useState(rules.timerSeconds);
   const [bidIncrement, setBidIncrement] = useState(rules.bidIncrement || defaultBasePrice);
   const [minimumPlayerReserve, setMinimumPlayerReserve] = useState(rules.minimumPlayerReserve || defaultBasePrice);
   const [saved, setSaved] = useState(false);
@@ -28,8 +27,8 @@ export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onU
   const handleSave = (event: React.FormEvent) => {
     event.preventDefault();
     if (minPlayers < 1 || maxPlayers < minPlayers) { notify('Maximum squad must be at least the minimum.', 'warn'); return; }
-    if (!Number.isSafeInteger(basePrice) || basePrice <= 0 || purse <= 0 || timerSeconds < 1 || bidIncrement <= 0 || !Number.isSafeInteger(minimumPlayerReserve) || minimumPlayerReserve <= 0) { notify('All amounts must be above zero.', 'warn'); return; }
-    onUpdateRules({ ...rules, bidIncrement, minimumPlayerReserve, pursePerTeam: purse, minPlayersPerTeam: minPlayers, maxPlayersPerTeam: maxPlayers, currency, timerSeconds }, basePrice);
+    if (!Number.isSafeInteger(basePrice) || basePrice <= 0 || purse <= 0 || bidIncrement <= 0 || !Number.isSafeInteger(minimumPlayerReserve) || minimumPlayerReserve <= 0) { notify('All amounts must be above zero.', 'warn'); return; }
+    onUpdateRules({ ...rules, bidIncrement, minimumPlayerReserve, pursePerTeam: purse, minPlayersPerTeam: minPlayers, maxPlayersPerTeam: maxPlayers, currency }, basePrice);
     setSaved(true);
     window.setTimeout(() => setSaved(false), 2000);
   };
@@ -56,7 +55,6 @@ export const RulesSettingsView: React.FC<RulesSettingsViewProps> = ({ rules, onU
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {number('Min squad', minPlayers, setMinPlayers)}
           {number('Max squad', maxPlayers, setMaxPlayers)}
-          {number('Timer (sec)', timerSeconds, setTimerSeconds, 'Sets how long teams have to make the first bid. Each accepted bid starts a fresh countdown. At expiry the lot is sold to the highest bidder or marked unsold.')}
         </div>
         {number('Minimum base price', basePrice, setBasePrice, 'Starting bid for players using the tournament price. Higher player prices and accelerated-round discounts still apply.')}
         {number('Keep per empty squad slot', minimumPlayerReserve, setMinimumPlayerReserve, 'Money a team must keep for each player it still needs to reach the minimum squad. Maximum bid = purse left minus this amount.')}

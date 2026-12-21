@@ -109,7 +109,6 @@ export interface AuctionRules {
   minimumPlayerReserve?: number;
   rtmCardsPerTeam: number;
   allowNegativePurse: boolean;
-  timerSeconds: number;
 }
 
 export interface BidRecord {

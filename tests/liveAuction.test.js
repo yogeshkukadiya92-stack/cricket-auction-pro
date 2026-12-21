@@ -46,7 +46,7 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
     owns: async id => id === 't1',
   };
   const publishAuctionUpdate = registerAuctionUpdates(app, auth);
-  const expireLots = registerAuctionRoutes(app, { pool, ...auth, publishAuctionUpdate });
+  registerAuctionRoutes(app, { pool, ...auth, publishAuctionUpdate });
   const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   const command=async(action,extra={})=>{const response=await fetch(`http://127.0.0.1:${server.address().port}/api/tournaments/t1/auction`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,playerId:state.currentPlayerId,...extra})});return{status:response.status,data:await response.json()};};
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:error.message}));
@@ -148,26 +148,23 @@ test('auction rehearsal: bid, undo, safe selection, sold once, unsold, recall an
   await command('RESET');
   rules.timerSeconds = 50;
   await command('SELECT', { playerId: 'p1' });
-  assert.ok(state.deadlineAt > Date.now() + 45000, 'Opening window uses the configured duration');
-  state.deadlineAt = Date.now() + 4000;
+  assert.equal(state.deadlineAt, null);
   assert.equal((await command('BID', { teamId: 'k11', amount: 100 })).status, 200);
-  assert.ok(state.deadlineAt > Date.now() + 45000, 'First accepted bid starts a fresh window');
-  state.deadlineAt = Date.now() + 4000;
-  assert.equal((await command('BID', { teamId: 'k11', amount: 200 })).status, 200);
-  assert.ok(state.deadlineAt > Date.now() + 45000, 'A higher bid restarts the window');
   state.deadlineAt = Date.now() - 1;
-  assert.equal((await command('BID', { teamId: 'k11', amount: 300 })).status, 409);
-  await expireLots();
-  await expireLots();
+  assert.equal((await command('BID', { teamId: 'k11', amount: 200 })).status, 200);
+  assert.equal(state.deadlineAt, null);
+  assert.equal((await command('EXPIRE', { revision: state.revision })).status, 400);
+  assert.equal(teams[0].remainingPurse, 1000);
+  assert.equal((await command('SOLD', { teamId: 'k11', amount: 200 })).status, 200);
   assert.equal(state.lastEvent.type, 'SOLD');
   assert.equal(state.lastEvent.price, 200);
-  assert.equal(teams[0].remainingPurse, 800, 'Automatic sale charges the purse once');
+  assert.equal(teams[0].remainingPurse, 800, 'Manual sale charges the purse once');
 
   assert.equal(state.currentPlayerId, 'p2');
   assert.equal(state.deadlineAt, undefined, 'The next lot waits for the host to open bidding');
   await command('SELECT', { playerId: 'p2' });
   state.deadlineAt = Date.now() - 1;
-  await expireLots();
+  assert.equal((await command('UNSOLD')).status, 200);
   assert.equal(state.lastEvent.type, 'UNSOLD');
   assert.equal(players.find(p => p.id === 'p2').status, 'UNSOLD');
   assert.equal(teams[0].remainingPurse, 800);

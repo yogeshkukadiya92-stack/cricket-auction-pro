@@ -18,7 +18,6 @@ interface AuctioneerConsoleProps {
   onShowPresentation: () => void;
   currentPlayer: Player | null;
   currentBid: number;
-  deadlineAt?: number | null;
   leadingTeam: Team | null;
   allTeams: Team[];
   allPlayers: Player[];
@@ -28,10 +27,8 @@ interface AuctioneerConsoleProps {
   onSetPlayerBonus: (teamId: string, playerId: string, expectedAmount: number, amount: number) => Promise<boolean>;
   busy?: boolean;
   paused: boolean;
-  manualAuction: boolean;
   onPause: () => void;
   onResume: () => void;
-  onToggleManual: () => void;
   isSold?: boolean;
   lastSoldInfo?: { player: Player; team: Team; price: number } | null;
   onPlaceBid: (team: Team, newAmount: number) => void;
@@ -50,7 +47,7 @@ interface AuctioneerConsoleProps {
 const roleName: Record<string, string> = { BATSMAN: 'Batsman', BOWLER: 'Bowler', ALL_ROUNDER: 'All-rounder', WICKET_KEEPER: 'Keeper' };
 
 export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
-  stageShortcuts, onSaveStageShortcuts, onShowPresentation, paused, manualAuction, onPause, onResume, onToggleManual, currentPlayer, currentBid, deadlineAt, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, lastSoldInfo,
+  stageShortcuts, onSaveStageShortcuts, onShowPresentation, paused, onPause, onResume, currentPlayer, currentBid, leadingTeam, allTeams, allPlayers, rules, busy = false, isSold, lastSoldInfo,
   playerBonuses, onAdjustPurse, onSetPlayerBonus, onReverseSale, onPlaceBid, onSold, onUnsold, onUndoBid, onSelectPlayer, onRandomDraw, onOpenFortuneWheel, onLaunchAcceleratedRound, onOpenPlayers, onOpenTeams,
 }) => {
   const baseStep = rules.bidIncrement || currentPlayer?.basePrice || 20000;
@@ -169,9 +166,6 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-ghost" onClick={onShowPresentation}><Tv className="w-4 h-4" />Presentation</button>
-          <button type="button" className="btn btn-ghost" aria-pressed={manualAuction} disabled={busy || paused} onClick={onToggleManual}>
-            Single-laptop mode {manualAuction ? 'on' : 'off'}
-          </button>
           {paused
             ? <button type="button" className="btn btn-primary" disabled={busy} onClick={onResume}><Play className="w-4 h-4" />Resume Auction</button>
             : <button type="button" className="btn btn-ghost" disabled={busy} onClick={onPause}><Pause className="w-4 h-4" />Stop Auction</button>}
@@ -213,9 +207,7 @@ export const AuctioneerConsole: React.FC<AuctioneerConsoleProps> = ({
           </div>
           <div className="relative border-t md:border-t-0 md:border-l border-white/10 p-4 sm:p-5 flex flex-col justify-center min-w-0">
             <p className="text-xs font-extrabold text-slate-300">{hasBid ? 'Highest bid' : 'Opening bid'}</p>
-            {!paused && (!manualAuction && !deadlineAt && !currentBid
-                ? <button className="btn btn-primary" disabled={locked} onClick={() => onSelectPlayer(currentPlayer)}>Open bidding</button>
-                : !currentBid && <p className="text-sm text-slate-300">Waiting for first bid</p>)}
+            {!paused && !currentBid && <p className="text-sm text-slate-300">Waiting for first bid</p>}
             <p className="score text-[clamp(2.25rem,11vw,3.75rem)] sm:text-7xl xl:text-8xl leading-tight text-white truncate">{price(hasBid ? currentBid : currentPlayer.basePrice)}</p>
             <div className="mt-2 flex items-center gap-2 min-h-8">
               {leadingTeam ? <><TeamLogo logo={leadingTeam.logo} name={leadingTeam.name} className="w-7 h-7 text-xl" /><span className="font-extrabold text-white truncate">{leadingTeam.name}</span></> : <span className="text-sm font-semibold text-slate-400">No bids yet</span>}

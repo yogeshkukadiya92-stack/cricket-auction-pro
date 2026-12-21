@@ -40,7 +40,7 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   const owns=async(id,user,client=pool)=>!!(await client.query('SELECT id FROM tournaments WHERE id=$1 AND organizer_id=$2'+(client!==pool?' FOR UPDATE':''),[id,user])).rowCount;
   const requireUser=(req,res,next)=>{if(!req.headers['x-user'])return res.sendStatus(401);req.user={id:req.headers['x-user']};next();};
   const app=express();app.use(express.json());
-  const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, soldWhatsAppEnabled: true });
+  registerAuctionRoutes(app, { pool, requireUser, owns, soldWhatsAppEnabled: true });
   for(const mount of [registerSnapshotRoutes,registerRegistrationRoutes,registerRecordMedia]) mount(app,{pool,requireUser,owns});
   registerPublicDirectoryRoutes(app,{pool});
   let summaryQueries = 0;
@@ -115,7 +115,7 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   assert.equal((await command('SELECT')).status, 200);
   assert.equal((await command('BID', { teamId: 'b', amount: 300 })).status, 200);
   await pool.query("UPDATE tournament_live_state SET data=jsonb_set(data,'{deadlineAt}','1')");
-  await Promise.all([expireLots(), expireLots()]);
+  assert.equal((await command('SOLD', { teamId: 'b', amount: 300 })).status, 200);
   assert.equal((await pool.query("SELECT count(*)::int AS count FROM sold_whatsapp_outbox WHERE status='pending'")).rows[0].count, 1);
   const worker = startSoldWhatsAppWorker(pool, { url: base + '/mock-whatsapp', token: 'test-token', template: 'sold', language: 'en' });
   try {

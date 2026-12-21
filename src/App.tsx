@@ -239,12 +239,9 @@ function AppContent() {
 
   // Live Auction State
   const [auctionPaused, setAuctionPaused] = useState(false);
-  const [manualAuction, setManualAuction] = useState(false);
-  const [startInManualMode, setStartInManualMode] = useState(false);
   const [auctionStarted, setAuctionStarted] = useState(false);
   const [currentPlayerId, setCurrentPlayerId] = useState<string>('');
   const [playerBonuses, setPlayerBonuses] = useState<PlayerBonus[]>([]);
-  const [deadlineAt, setDeadlineAt] = useState<number | null>(null);
   const [currentBid, setCurrentBid] = useState<number>(0);
   const [leadingTeam, setLeadingTeam] = useState<Team | null>(null);
   const [bidsHistory, setBidsHistory] = useState<BidRecord[]>([]);
@@ -473,11 +470,9 @@ function AppContent() {
           bidsHistory: [...pending].reverse().concat((state.bidsHistory || []).filter((bid: BidRecord) => !pending.some(item => item.id === bid.id))) };
       }
       setAuctionPaused(Boolean(state.auctionPaused));
-      setManualAuction(Boolean(state.manualAuction));
       setAuctionStarted(Boolean(state.auctionStarted || state.deadlineAt || state.currentBid));
       setCurrentPlayerId(state.currentPlayerId || '');
       setCurrentBid(state.currentBid || 0);
-      setDeadlineAt(state.deadlineAt ?? null);
       setPlayerBonuses(state.playerBonuses || []);
       setLeadingTeam(state.leadingTeam || null);
       setBidsHistory(state.bidsHistory || []);
@@ -633,18 +628,16 @@ function AppContent() {
     auctionRevision.current = state.revision || '';
     cacheSnapshot(bidKey + '/live', { liveState: state });
     if (state.lastEvent) consumeAuctionEvent(state.lastEvent);
-    else if (state.deadlineAt || state.manualAuction) {
+    else if (state.currentPlayerId) {
       window.clearTimeout(auctionEventTimer.current);
       setIsSold(false);
       setLastSoldInfo(null);
       setUnsoldPlayer(null);
     }
     setAuctionPaused(Boolean(state.auctionPaused));
-    setManualAuction(Boolean(state.manualAuction));
     setAuctionStarted(Boolean(state.auctionStarted || state.deadlineAt || state.currentBid));
     setCurrentPlayerId(state.currentPlayerId || '');
     setCurrentBid(state.currentBid || 0);
-    setDeadlineAt(state.deadlineAt ?? null);
     setPlayerBonuses(state.playerBonuses || []);
     setLeadingTeam(state.leadingTeam || null);
     setBidsHistory(state.bidsHistory || []);
@@ -1231,12 +1224,8 @@ function AppContent() {
                 <span className="mb-3 block text-xl text-gold-400">Welcome to</span>
                 {tournament.name}
               </h1>
-              {viewMode === 'AUCTIONEER' && <label className="mt-6 flex items-center justify-center gap-2 text-sm font-semibold text-slate-200">
-                <input type="checkbox" checked={startInManualMode} onChange={event => setStartInManualMode(event.target.checked)} />
-                Single-laptop mode · manual Sold / Unsold
-              </label>}
               <button className="btn btn-primary mt-8 px-8" disabled={!auctionLoaded || !hasEligiblePlayers || auctionBusy || (viewMode === 'AUCTIONEER' && !biddingTeams.length)}
-                onClick={() => { void runAuctionCommand('START', { manualAuction: viewMode === 'AUCTIONEER' && startInManualMode }); }}>
+                onClick={() => { void runAuctionCommand('START'); }}>
                 Start Auction
               </button>
               {viewMode === 'AUCTIONEER' && auctionLoaded && !biddingTeams.length && <button className="btn btn-ghost mt-4" onClick={() => selectViewMode('TEAMS')}>Add teams</button>}
@@ -1252,11 +1241,9 @@ function AppContent() {
             stageShortcuts={tournament.stageShortcuts}
             onSaveStageShortcuts={stageShortcuts => handleUpdateTournament({ ...tournament, stageShortcuts }, false)}
             paused={auctionPaused}
-            manualAuction={manualAuction}
             playerBonuses={playerBonuses}
             tournamentName={tournament.name}
             tournamentId={tournament.id}
-            deadlineAt={deadlineAt}
             currency={rules.currency}
             currentPlayer={currentPlayer}
             currentBid={currentBid}
@@ -1288,11 +1275,8 @@ function AppContent() {
             onSaveStageShortcuts={stageShortcuts => handleUpdateTournament({ ...tournament, stageShortcuts }, false)}
             onShowPresentation={() => setDeskPresentation(true)}
             paused={auctionPaused}
-            manualAuction={manualAuction}
             onPause={() => { void runAuctionCommand('PAUSE'); }}
             onResume={() => { void runAuctionCommand('RESUME'); }}
-            onToggleManual={() => { void runAuctionCommand('SET_MODE', { manualAuction: !manualAuction }); }}
-            deadlineAt={deadlineAt}
             currentPlayer={currentPlayer}
             currentBid={currentBid}
             leadingTeam={leadingTeam}

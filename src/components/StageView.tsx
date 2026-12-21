@@ -22,8 +22,6 @@ interface StageViewProps {
   onSaveStageShortcuts?: (shortcuts: StageShortcuts) => void;
   tournamentId?: string;
   paused?: boolean;
-  manualAuction?: boolean;
-  deadlineAt?: number | null;
   currency?: CurrencyType;
   currentPlayer: Player | null;
   currentBid: number;
@@ -57,7 +55,7 @@ const stageRoleLabels: Record<Player['role'], string> = {
 
 
 export const StageView: React.FC<StageViewProps> = ({
-  stageShortcuts, onSaveStageShortcuts, onBackToDesk, tournamentName = 'Live Auction', tournamentId, paused, manualAuction, deadlineAt, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
+  stageShortcuts, onSaveStageShortcuts, onBackToDesk, tournamentName = 'Live Auction', tournamentId, paused, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
   isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onCorrectUnsold, onNextPlayer, onSelectPlayer, onSetHistoryHidden,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -149,10 +147,7 @@ export const StageView: React.FC<StageViewProps> = ({
         <div className="flex flex-col min-w-0 min-h-0">
           <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-white/10">
             <span className="inline-flex items-center gap-2 text-sm font-extrabold text-red-400"><span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />Live<span className="hidden sm:inline text-slate-400 normal-case font-semibold tracking-normal truncate">· {tournamentName}</span></span>
-            {paused ? <span role="status" className="font-bold text-amber-300">Auction paused</span> : (
-              !manualAuction && !deadlineAt && onSelectPlayer ? <button className="btn btn-primary" disabled={auctionBusy} onClick={() => onSelectPlayer(currentPlayer)}>Open bidding</button>
-                : !currentBid && <span className="text-sm text-slate-300">Waiting for first bid</span>
-            )}
+            {paused ? <span role="status" className="font-bold text-amber-300">Auction paused</span> : null}
           </div>
 
           <div className="relative flex-1 p-4 sm:p-6 flex flex-col justify-start min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>

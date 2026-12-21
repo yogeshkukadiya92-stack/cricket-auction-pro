@@ -346,17 +346,8 @@ app.get('/api/tournaments/:id/live', requireUser, async (req, res) => {
 });
 
 const whatsAppConfig = getWhatsAppConfiguration();
-const expireLots = registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate, soldWhatsAppEnabled: Boolean(whatsAppConfig) });
+registerAuctionRoutes(app, { pool, requireUser, owns, publishAuctionUpdate, soldWhatsAppEnabled: Boolean(whatsAppConfig) });
 if (whatsAppConfig) startSoldWhatsAppWorker(pool, whatsAppConfig);
-let expiringLots = false;
-setInterval(async () => {
-  if (expiringLots) return;
-  expiringLots = true;
-  try { await expireLots(); }
-  catch (error) { console.error('Could not check auction deadlines', error.message); }
-  finally { expiringLots = false; }
-}, 1000).unref();
-
 registerSnapshotRoutes(app, { pool, requireUser, owns });
 
 async function saveTournament(client, tournament, user) {
@@ -425,7 +416,7 @@ app.post('/api/db/sync', requireUser, async (req, res) => {
     if (body.rules) {
       const r = body.rules;
       if (r?.minimumPlayerReserve !== undefined && (!Number.isSafeInteger(r.minimumPlayerReserve) || r.minimumPlayerReserve <= 0)) throw Object.assign(new Error("Invalid minimum player reserve"), { status: 400 });
-      if (!object(r) || !Number.isFinite(r.pursePerTeam) || r.pursePerTeam <= 0 || !Number.isInteger(r.minPlayersPerTeam) || !Number.isInteger(r.maxPlayersPerTeam) || r.minPlayersPerTeam < 1 || r.maxPlayersPerTeam < r.minPlayersPerTeam || !Number.isFinite(r.timerSeconds) || r.timerSeconds < 1) throw Object.assign(new Error('Invalid auction rules'), { status: 400 });
+      if (!object(r) || !Number.isFinite(r.pursePerTeam) || r.pursePerTeam <= 0 || !Number.isInteger(r.minPlayersPerTeam) || !Number.isInteger(r.maxPlayersPerTeam) || r.minPlayersPerTeam < 1 || r.maxPlayersPerTeam < r.minPlayersPerTeam) throw Object.assign(new Error('Invalid auction rules'), { status: 400 });
       if (body.tournamentId) {
         if (!await owns(body.tournamentId, req.user.id, client)) throw Object.assign(new Error('Rules are outside your tournament'), { status: 403 });
         await client.query("UPDATE tournaments SET data=jsonb_set(data,'{rules}',$2::jsonb),updated_at=now() WHERE id=$1", [body.tournamentId, JSON.stringify(body.rules)]);

@@ -45,30 +45,28 @@ test('cached bids commit together, retry once and detect competing desks', async
   await assert.rejects(submit([15]), /another device/);
 });
 
-test('stopping freezes a live lot and resuming keeps its bids and remaining time', async () => {
+test('stopping freezes a live lot and resuming keeps its bids without a deadline', async () => {
   const originalDeadline = Date.now() + 60_000;
   const bid = { id: 'b1', playerId: 'p', teamId: 't', amount: 10 };
-  const { command, expire } = auctionDesk({
+  const { command } = auctionDesk({
     auctionStarted: true, currentPlayerId: 'p', currentBid: 10,
     bidsHistory: [bid], deadlineAt: originalDeadline, revision: 'before-pause',
   });
   const stopped = (await command('PAUSE')).liveState;
   assert.equal(stopped.auctionPaused, true);
   assert.equal(stopped.deadlineAt, null);
-  assert.ok(stopped.pausedRemainingMs > 0 && stopped.pausedRemainingMs <= 60_000);
+  assert.equal(stopped.pausedRemainingMs, undefined);
   assert.deepEqual(stopped.bidsHistory, [bid]);
   assert.equal((await command('PAUSE')).liveState.revision, stopped.revision);
-  for (const action of ['BID', 'BID_BATCH', 'SOLD', 'UNSOLD', 'UNDO', 'SELECT', 'DRAW', 'ACCELERATE', 'SET_MODE']) {
+  for (const action of ['BID', 'BID_BATCH', 'SOLD', 'UNSOLD', 'UNDO', 'SELECT', 'DRAW', 'ACCELERATE']) {
     await assert.rejects(command(action), /Auction is paused|Resume the auction/);
   }
-  await expire();
-  const resumedAt = Date.now();
   const resumed = (await command('RESUME')).liveState;
   assert.equal(resumed.auctionPaused, false);
   assert.equal(resumed.currentPlayerId, 'p');
   assert.equal(resumed.currentBid, 10);
   assert.deepEqual(resumed.bidsHistory, [bid]);
-  assert.ok(resumed.deadlineAt >= resumedAt + stopped.pausedRemainingMs);
+  assert.equal(resumed.deadlineAt, null);
   assert.equal((await command('RESUME')).liveState.revision, resumed.revision);
 });
 
@@ -102,7 +100,7 @@ function auctionDesk(initialState = {}) {
     if (sql.startsWith('INSERT INTO tournament_live_state')) state = args[1];
     return { rows: [] };
   } };
-  const expire = registerAuctionRoutes({ post(_path, _auth, fn) { handler = fn; } }, {
+  registerAuctionRoutes({ post(_path, _auth, fn) { handler = fn; } }, {
     pool: { connect: async () => client, query: async () => ({ rows: [{ tournament_id: 'cup', revision: initialState.revision }] }) },
     requireUser() {},
     owns: async () => true,
@@ -110,5 +108,5 @@ function auctionDesk(initialState = {}) {
   const command = (action, extra = {}) => handler({
     params: { id: 'cup' }, user: { id: 'owner' }, body: { action, playerId: 'p', ...extra },
   }, { json: value => value });
-  return { command, expire };
+  return { command };
 }

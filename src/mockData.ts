@@ -93,7 +93,6 @@ export const initialRules: AuctionRules = {
   ],
   rtmCardsPerTeam: 2,
   allowNegativePurse: false,
-  timerSeconds: 15,
 };
 
 export const initialTeams: Team[] = [
