@@ -3,7 +3,7 @@ import { getAuctionBasePrice } from '../shared/auctionBasePrice.js';
 import { getBidBudget, withSlotReserve } from '../shared/auctionBudget.js';
 import { cacheSnapshot, loadSnapshot } from './services/auctionCache';
 import { changedRecords } from '../shared/recordChanges.js';
-import { requestJson, createJsonPoller } from '../shared/requestJson.js';
+import { requestJson, createJsonPoller, loadSession } from '../shared/requestJson.js';
 import { lazyWithRecovery as lazy } from './utils/lazyWithRecovery';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AppShell } from './components/AppShell';
@@ -91,6 +91,8 @@ function AppContent() {
   const serverPlayers = useRef('');
   const [saveMessage, setSaveMessage] = useState('');
   const [auctionBusy, setAuctionBusy] = useState(false);
+  const sessionCheck = useRef<AbortController | null>(null);
+  const [sessionError, setSessionError] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
   const [dataReady, setDataReady] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
@@ -108,6 +110,8 @@ function AppContent() {
   const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'REGISTER' | 'ADMIN_LOGIN'>('LOGIN');
 
   const handleLoginSuccess = (user: User) => {
+    sessionCheck.current?.abort();
+    setAuthChecked(true);
     cacheUser(user);
     appliedNavigation.current = '';
     setCurrentUser(user);
@@ -122,6 +126,8 @@ function AppContent() {
       const response = await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       if (!response.ok && response.status !== 401) throw new Error('Sign out failed');
     } catch { setSaveMessage('Could not sign out. Check your connection and retry.'); return; }
+    sessionCheck.current?.abort();
+    setAuthChecked(true);
     dbService.clearPending();
     cacheUser(null);
     appliedNavigation.current = '';
@@ -193,7 +199,7 @@ function AppContent() {
     if (mode === 'PUBLIC_REGISTER') { openRegistrationPreview(); return; }
     window.history.replaceState({ ...window.history.state, capOrganizerMode: viewMode }, '');
     window.history.pushState({ capOrganizerMode: mode }, '');
-    setViewMode(mode);
+    React.startTransition(() => setViewMode(mode));
   };
 
   useEffect(() => {
@@ -264,20 +270,30 @@ function AppContent() {
     if (params.get('mode') === 'simulator' || params.get('mode') === 'device') { setAuthChecked(true); return; }
     if (params.has('tournamentId') && ['obs', 'register', 'form', 'summary', 'live', 'spectator', 'registrations'].includes(params.get('mode') || '')) { setAuthChecked(true); return; }
     if (startsInPlayerMode()) { setAuthChecked(true); return; }
-    requestJson('/api/auth/me').then((data) => {
+    const controller = new AbortController();
+    sessionCheck.current = controller;
+    loadSession(controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
       const user = data.user as User;
       cacheUser(user);
       setCurrentUser(user);
     }).catch((error) => {
+      if (controller.signal.aborted) return;
       // Only a real 401 signs the organizer out; a network hiccup keeps the
       // last known session so the cached roster can still open.
       if ((error as { status?: number }).status === 401) {
         cacheUser(null);
+        setDataReady(false);
         setCurrentUser(null);
         // The session cookie is httpOnly, so only the server can say who is signed in.
         if (params.has('tournamentId') && params.get('mode') === 'players') setViewMode('PUBLIC_REGISTRATIONS');
+      } else if (!currentUser) {
+        setSessionError('Could not check your session. Check your connection and try again.');
       }
-    }).finally(() => setAuthChecked(true));
+    }).finally(() => {
+      if (!controller.signal.aborted) setAuthChecked(true);
+    });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -423,7 +439,14 @@ function AppContent() {
       })
       .catch((err) => {
         if (cancelled) return;
-        if ((err as { status?: number }).status === 401) { cacheUser(null); setCurrentUser(null); return; }
+        if ((err as { status?: number }).status === 401) {
+          sessionCheck.current?.abort();
+          setAuthChecked(true);
+          cacheUser(null);
+          setDataReady(false);
+          setCurrentUser(null);
+          return;
+        }
         if (!hasCachedRoster) setDataError(err.message);
       });
     return () => { cancelled = true; controller.abort(); };
@@ -833,7 +856,11 @@ function AppContent() {
     };
     const canStream = isStage || viewMode === 'AUCTIONEER' || viewMode === 'PADDLE';
     const stream = canStream && typeof EventSource !== 'undefined' ? new EventSource(`${path}/auction-updates`) : null;
+    // Use the stream handshake for the first snapshot. Fall back promptly
+    // if the stream is slow or blocked, and reconcile on every reconnect.
+    const fallback = stream ? window.setTimeout(() => void refresh(), 250) : undefined;
     stream?.addEventListener('ready', () => {
+      window.clearTimeout(fallback);
       retryAt = 0;
       void refresh(true);
     });
@@ -842,12 +869,13 @@ function AppContent() {
     const unsubscribe = isStage ? syncEngine.subscribe(action => {
       if (action.type === 'AUCTION_CHANGED') void refresh(true);
     }) : undefined;
-    void refresh();
+    if (!stream) void refresh();
     const timer = setInterval(() => void refresh(), interval);
     window.addEventListener('online', reconnect);
     document.addEventListener('visibilitychange', reconnect);
     return () => {
       cancelled = true;
+      window.clearTimeout(fallback);
       stream?.close();
       unsubscribe?.();
       controller?.abort();
@@ -1108,7 +1136,7 @@ function AppContent() {
     const state = (publicSummary as any).liveState || {};
     return <ObsOverlayView paused={state.auctionPaused} currency={publicSummary.tournament.rules?.currency} currentPlayer={publicSummary.players.find(p => p.id === state.currentPlayerId) || null} currentBid={state.currentBid || 0} leadingTeam={publicSummary.teams.find(t => t.id === state.leadingTeam?.id) || null} bidsHistory={[]} isSold={isSold} isUnsold={isUnsold} lastSoldInfo={lastSoldInfo} />;
   }
-  // Paint the entry screen immediately; the session check finishes in the background.
+  if (!currentUser && (!authChecked || sessionError)) return <LoadingScreen error={sessionError} />;
   if (!currentUser) return <LandingScreen onPlayer={enterPlayerMode} onOrganizer={() => { setAuthInitialMode('LOGIN'); setIsAuthModalOpen(true); }} onAdmin={() => { setAuthInitialMode('ADMIN_LOGIN'); setIsAuthModalOpen(true); }} onRegister={() => { setAuthInitialMode('REGISTER'); setIsAuthModalOpen(true); }}><AuthModal initialMode={authInitialMode} isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onSuccess={handleLoginSuccess} /></LandingScreen>;
   if (!dataReady) return <LoadingScreen error={dataError} />;
 

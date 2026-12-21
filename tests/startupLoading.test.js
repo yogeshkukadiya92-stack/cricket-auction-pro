@@ -43,3 +43,19 @@ test('roster recovers once from a server error and respects session failures and
   await assert.rejects(loadRoster(controller.signal), /offline/);
   assert.equal(fetchMock.mock.callCount(), 6);
 });
+
+test('session startup retries temporary outages but respects sign-out and cancellation', async t => {
+  const { loadSession } = await import('../shared/requestJson.js');
+  const statuses = [503, 200, 401];
+  const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/auth/me');
+    assert.equal(options.cache, 'no-store');
+    options.signal.throwIfAborted();
+    return Response.json({ user: { id: 'u' } }, { status: statuses.shift() });
+  });
+  assert.equal((await loadSession()).user.id, 'u');
+  await assert.rejects(loadSession(), { status: 401 });
+  assert.equal(mock.mock.callCount(), 3);
+  await assert.rejects(loadSession(AbortSignal.abort()), { name: 'AbortError' });
+  assert.equal(mock.mock.callCount(), 4);
+});

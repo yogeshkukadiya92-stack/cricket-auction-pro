@@ -37,9 +37,17 @@ export function createJsonPoller() {
   }, timeoutMs);
 }
 
-// Retry only this idempotent startup read. Never replay pending writes or login.
+// Retry only idempotent startup reads. Never replay pending writes or login.
+export function loadSession(signal, timeoutMs = 6000) {
+  return startupRead('/api/auth/me', signal, timeoutMs);
+}
+
 export async function loadRoster(signal, timeoutMs = 20000) {
-  const read = () => requestJson('/api/db/bootstrap', { signal }, timeoutMs);
+  return startupRead('/api/db/bootstrap', signal, timeoutMs);
+}
+
+async function startupRead(url, signal, timeoutMs) {
+  const read = () => requestJson(url, { signal, cache: 'no-store' }, timeoutMs);
   try {
     return await read();
   } catch (error) {
