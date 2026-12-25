@@ -1,7 +1,7 @@
 import { playerDisplayName } from '../../shared/playerNumber.js';
 import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Ban, Check, Copy, Gavel, ListChecks, Maximize2, SkipForward, Undo2 } from 'lucide-react';
+import { Ban, Check, Copy, Gavel, ListChecks, Maximize2, Projector, SkipForward, Undo2 } from 'lucide-react';
 import { AuctionRules, BidRecord, CurrencyType, Player, PlayerBonus, StageShortcuts, Team } from '../types';
 import { sounds } from '../soundEffects';
 import { formatAuctionPrice } from '../utils/currency';
@@ -58,6 +58,10 @@ export const StageView: React.FC<StageViewProps> = ({
   stageShortcuts, onSaveStageShortcuts, onBackToDesk, tournamentName = 'Live Auction', tournamentId, paused, currency = 'INR', currentPlayer, currentBid, leadingTeam, bidsHistory, allTeams,
   isSold, unsoldPlayer, lastSoldInfo, allPlayers = [], playerBonuses, rules, auctionBusy = false, onPlaceBid, onSold, onUnsold, onUndoBid, onReverseSale, onCorrectUnsold, onNextPlayer, onSelectPlayer, onSetHistoryHidden,
 }) => {
+  const [projector, setProjector] = useState(() => {
+    try { return localStorage.getItem('auction-stage-projector') !== 'off'; }
+    catch { return true; }
+  });
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const price = (value: number) => formatAuctionPrice(value, currency);
@@ -97,6 +101,15 @@ export const StageView: React.FC<StageViewProps> = ({
   const controls = rules && onPlaceBid ? <StageBidControls key={tournamentId} teams={allTeams} players={allPlayers} playerBonuses={playerBonuses} rules={rules} currentPlayer={currentPlayer} currentBid={currentBid} leadingTeam={leadingTeam} busy={auctionBusy} onBid={onPlaceBid} shortcuts={shortcuts} /> : null;
 
   const toolbar = <div className="stage-share flex flex-wrap items-center justify-end gap-2">
+    <div>
+      <button type="button" aria-pressed={projector} title="High contrast for projectors"
+        className={`btn ${projector ? 'btn-primary' : 'btn-ghost'}`}
+        onClick={() => {
+          setProjector(!projector);
+          try { localStorage.setItem('auction-stage-projector', projector ? 'off' : 'on'); }
+          catch { /* Session only. */ }
+        }}><Projector size={18} />Projector</button>
+    </div>
     {onBackToDesk && <div><button type="button" onClick={onBackToDesk} className="btn btn-ghost">Back to desk</button></div>}
     <button onClick={() => setSummaryOpen(true)} className="btn btn-ghost"><ListChecks className="w-4 h-4" />{soldCount}/{allPlayers.length} sold</button>
     {controls && tournamentId && onSelectPlayer && <StagePlayerSearch key={`search-${tournamentId}`} tournamentId={tournamentId} players={allPlayers} currentPlayer={currentPlayer} currentBid={currentBid} busy={auctionBusy} currency={rules?.currency ?? currency} onSelectPlayer={onSelectPlayer} />}
@@ -140,20 +153,46 @@ export const StageView: React.FC<StageViewProps> = ({
     <div ref={stageRef} className="auction-stage relative">
       {toolbar}
       {result}
-      <div className="stage-main panel pitch-stripes overflow-hidden grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div data-auction-theme={projector ? "chalk" : undefined} data-projector={projector || undefined} className="stage-main panel pitch-stripes overflow-hidden grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="stage-grid min-h-0 p-3 sm:p-4 flex items-center justify-center border-b lg:border-b-0 lg:border-r border-white/10">
-          <PlayerCard3D player={currentPlayer} isBigStage />
+          {projector ? (
+            <figure className="flex h-full w-full min-w-0 flex-col">
+              <div className="min-h-0 flex-1 relative">
+                <img className="absolute inset-0 h-full w-full object-contain contrast-[1.09] saturate-[1.08]"
+                  src={currentPlayer.photoUrl || '/player-placeholder.svg'} alt={currentPlayer.name}
+                  onError={event => { if (event.currentTarget.getAttribute('src') !== '/player-placeholder.svg') event.currentTarget.src = '/player-placeholder.svg'; }} />
+              </div>
+              <figcaption className="bg-[#071b36] px-3 py-2 text-center text-[#fff]">
+                <p className="text-sm font-bold truncate">
+                  {[currentPlayer.battingStyle, currentPlayer.bowlingStyle].filter(style => style && style !== 'N/A').join(' · ')}
+                </p>
+                <div className="grid grid-cols-4 divide-x divide-[#ffffff55] mt-1">
+                  {Object.entries({ Matches: currentPlayer.stats.matches, Runs: currentPlayer.stats.runs,
+                    Wickets: currentPlayer.stats.wickets, ...(currentPlayer.stats.strikeRate
+                      ? { 'S.R.': currentPlayer.stats.strikeRate } : { Econ: currentPlayer.stats.economy || '–' }) })
+                    .map(([label, value]) => <div key={label} className="leading-tight">
+                      <span className="text-sm font-semibold">{label}</span>
+                      <strong className="block text-xl leading-none">{value}</strong>
+                    </div>)}
+                </div>
+              </figcaption>
+            </figure>
+          ) : <PlayerCard3D player={currentPlayer} isBigStage />}
         </div>
         <div className="flex flex-col min-w-0 min-h-0">
           <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-white/10">
-            <span className="inline-flex items-center gap-2 text-sm font-extrabold text-red-400"><span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />Live<span className="hidden sm:inline text-slate-400 normal-case font-semibold tracking-normal truncate">· {tournamentName}</span></span>
+            {projector && <div className="flex items-center gap-3 shrink-0">
+              {currentPlayer.lotOrder > 0 && <span className="rounded-lg bg-[#ffdf30] px-4 py-1 text-[clamp(1.6rem,2.6vw,3.6rem)] font-black leading-tight text-black">#{currentPlayer.lotOrder}</span>}
+              {currentPlayer.category === 'MARQUEE' && <span className="font-bold">★ Marquee</span>}
+            </div>}
+            <span className="inline-flex min-w-0 items-center gap-2 text-sm font-extrabold text-red-400"><span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />Live<span className="hidden sm:inline text-slate-400 normal-case font-semibold tracking-normal truncate">· {tournamentName}</span></span>
             {paused ? <span role="status" className="font-bold text-amber-300">Auction paused</span> : null}
           </div>
 
-          <div className="relative flex-1 p-4 sm:p-6 flex flex-col justify-start min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>
+          <div className="relative flex-1 p-4 sm:p-6 flex flex-col justify-start min-h-0 overflow-y-auto [&>*]:shrink-0 transition-colors duration-300" style={leadingTeam && !projector ? { backgroundColor: `${leadingTeam.colorHex}26` } : undefined}>
             <div className="mb-4 border-b border-white/10 pb-4">
               <h1 className="font-display text-[clamp(2.25rem,4.2vw,5.5rem)] font-black leading-[1.05] text-white [overflow-wrap:anywhere]">
-                {playerDisplayName(currentPlayer)}
+                {projector ? currentPlayer.name : playerDisplayName(currentPlayer)}
               </h1>
               <p className="mt-2 font-display text-[clamp(1.5rem,2.4vw,3rem)] font-extrabold leading-tight text-gold-400">
                 {stageRoleLabels[currentPlayer.role]}

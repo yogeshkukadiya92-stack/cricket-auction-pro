@@ -51,10 +51,9 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
   const [deadline, setDeadline] = useState(
     tournament.registrationDeadline || ''
   );
-  const [instructions, setInstructions] = useState(
-    tournament.instructions ||
-      'Please provide a valid WhatsApp number and upload a clear passport-size photo.'
-  );
+  const [instructions, setInstructions] = useState(tournament.instructions ?? '');
+  const [registrationRules, setRegistrationRules] = useState(tournament.registrationRules ?? '');
+  const [aadhaarUpload, setAadhaarUpload] = useState(tournament.aadhaarUpload ?? 'off');
   const [upiId, setUpiId] = useState(tournament.upiId || '');
   const [gpayNumber, setGpayNumber] = useState(tournament.gpayNumber || '');
   const [gpayName, setGpayName] = useState(tournament.gpayName || tournament.name);
@@ -144,7 +143,9 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
       registrationOpen,
       registrationFee: Number(fee),
       registrationDeadline: deadline,
-      instructions,
+      instructions: instructions.trim(),
+      registrationRules: registrationRules.trim(),
+      aadhaarUpload,
       upiId,
       gpayNumber,
       gpayName,
@@ -189,6 +190,37 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
         </div>}
       </section>
 
+      <section className="glass-panel rounded-3xl border border-white/10 p-5 space-y-4">
+        <h2 className="font-display text-xl font-extrabold text-white">Registration message &amp; rules</h2>
+        <p className="text-sm text-slate-300">Shown above the player form. Leave either box blank to hide it.</p>
+        <label className="block text-sm font-bold text-white">
+          Message or description
+          <textarea rows={3} value={instructions} onChange={e => setInstructions(e.target.value)}
+            placeholder="Welcome players and share tournament details…"
+            className="field mt-2 py-2 resize-y font-normal leading-relaxed" />
+        </label>
+        <label className="block text-sm font-bold text-white">
+          Registration rules
+          <span className="block text-xs text-slate-400 font-normal mt-1">One rule per line. A check mark is added automatically.</span>
+          <textarea rows={5} value={registrationRules} onChange={e => setRegistrationRules(e.target.value)}
+            placeholder={'Upload a recent photo.\nBring your player ID.'}
+            className="field mt-2 py-2 resize-y font-normal leading-relaxed" />
+        </label>
+        <label className="block text-sm font-bold text-white">
+          Masked Aadhaar card photo
+          <select className="field mt-2 font-normal" value={aadhaarUpload}
+            onChange={e => setAadhaarUpload(e.target.value as NonNullable<Tournament['aadhaarUpload']>)}>
+            <option value="off">Off</option>
+            <option value="optional">Optional</option>
+            <option value="required">Required</option>
+          </select>
+          <span className="block mt-2 text-xs font-normal text-slate-400">For identity verification in Responses. Ask for a masked copy only.</span>
+        </label>
+        <button onClick={handleSaveAllSettings} className="btn btn-primary">
+          <Check className="w-4 h-4" />{savedSuccess ? 'Saved!' : 'Save Form Settings'}
+        </button>
+      </section>
+
       {/* 2. General Form Settings (Fee, Deadline, UPI, Status) */}
       <div className="p-6 rounded-3xl glass-panel border border-white/10 space-y-6">
         <h2 className="font-display text-2xl font-extrabold text-white">Settings</h2>
@@ -222,17 +254,6 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
 
         </div>
 
-        <div>
-          <label className="text-xs font-bold text-slate-300 block mb-1">
-            Instructions shown on the form
-          </label>
-          <textarea
-            rows={2}
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-            className="w-full bg-obsidian-950 border border-white/10 rounded-xl p-3 text-xs text-white focus:border-gold-400 focus:outline-none resize-none"
-          />
-        </div>
       </div>
 
       {/* 2.5 Google Pay & UPI Payment Settings */}

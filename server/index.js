@@ -12,6 +12,7 @@ import { registerAuctionRoutes } from './auctionRoutes.js';
 import { registerAuctionUpdates } from './auctionUpdates.js';
 import { hasRegisteredMobile, ALREADY_REGISTERED, registerRegistrationIdentityRoutes } from './registrationIdentity.js';
 import { registerPlayerCorrectionRoutes } from './playerCorrectionRoutes.js';
+import { prepareAadhaar } from './registrationAadhaar.js';
 import { compressRecordImages } from './imageCompression.js';
 import { registerPublicSummaryRoutes } from './publicSummaryRoutes.js';
 import { approveRegistration, migrateAutomaticApproval } from '../shared/playerApproval.js';
@@ -81,6 +82,11 @@ async function migrate() {
     CREATE TABLE IF NOT EXISTS players (
       tournament_id text NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
       id text NOT NULL, data jsonb NOT NULL, PRIMARY KEY(tournament_id,id)
+    );
+    CREATE TABLE IF NOT EXISTS registration_aadhaar (
+      tournament_id text NOT NULL, player_id text NOT NULL, photo bytea NOT NULL,
+      PRIMARY KEY (tournament_id, player_id),
+      FOREIGN KEY (tournament_id, player_id) REFERENCES players(tournament_id, id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS player_profiles (
       mobile text PRIMARY KEY, data jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
@@ -500,6 +506,7 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
   if (hasRegistrationDeadlinePassed(tournament.registrationDeadline)) return bad(res, 400, 'Registration deadline has passed');
   if (player.name.trim().length > 100 || !/^\+?[\d\s()-]{7,20}$/.test(player.mobile.trim())) return bad(res, 400, 'Enter a valid name and mobile number');
   if (!['BATSMAN', 'BOWLER', 'ALL_ROUNDER', 'WICKET_KEEPER'].includes(player.role)) return bad(res, 400, 'Invalid player role');
+  if ([player.battingStyle, player.bowlingStyle].some(style => typeof style !== 'string' || !style.trim())) return bad(res, 400, 'Choose your batting and bowling styles');
   if (!object(player.stats) || ['matches','runs','wickets','strikeRate'].some(key => !Number.isFinite(player.stats[key]) || player.stats[key] < 0)) return bad(res, 400, 'Enter valid non-negative player statistics');
   if (!safeImage(player.photoUrl) || !safeImage(player.paymentScreenshotUrl)) return bad(res, 400, 'Invalid photo or payment receipt');
   if (!isUploadedImage(player.photoUrl)) return bad(res, 400, 'Player photo upload is required');
@@ -510,7 +517,9 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
   }
   const mobile = normalizeMobile(player.mobile);
   if (!/^[6-9]\d{9}$/.test(mobile)) return bad(res, 400, "Enter a valid 10-digit Indian mobile number");
-  const { soldToTeamId, soldPrice, ...safePlayer } = player;
+  const aadhaar = await prepareAadhaar(tournament.aadhaarUpload, req.body.aadhaarPhoto);
+  if (aadhaar.error) return bad(res, 400, aadhaar.error);
+  const { soldToTeamId, soldPrice, aadhaarPhoto, ...safePlayer } = player;
   const payment = registrationPayment(tournament);
   if (!payment.enabled) { safePlayer.paymentScreenshotUrl = ''; safePlayer.paymentUtr = ''; }
   const compressedPlayer = await compressRecordImages(safePlayer, ['photoUrl', 'paymentScreenshotUrl']);
@@ -525,6 +534,7 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
       return res.status(409).json({ success: false, code: 'ALREADY_REGISTERED', error: ALREADY_REGISTERED });
     }
     await client.query('INSERT INTO players(tournament_id,id,data) VALUES($1,$2,$3)', [req.params.id, registered.id, registered]);
+    if (aadhaar.photo) await client.query('INSERT INTO registration_aadhaar(tournament_id,player_id,photo) VALUES($1,$2,$3)', [req.params.id, registered.id, aadhaar.photo]);
     await savePlayerProfile(client, registered);
     await provisionPlayerAccount(client, mobile);
     await client.query('COMMIT');

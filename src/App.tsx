@@ -1063,10 +1063,10 @@ function AppContent() {
   };
   const handleDeletePlayer = (playerId: string) => handlePlayerCorrection('DELETE', playerId);
 
-  const handleRegisterPlayer = async (newPlayer: Player): Promise<Player> => {
+  const handleRegisterPlayer = async (newPlayer: Player, aadhaarPhoto?: string): Promise<Player> => {
     if (!publicTournament) throw new Error('Tournament is unavailable');
     const data = await requestJson(`/api/public/tournaments/${encodeURIComponent(publicTournament.id)}/register`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player: newPlayer }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player: newPlayer, aadhaarPhoto }),
     });
     if (!data?.player) throw new Error('Registration could not be confirmed. Please try again.');
     return data.player;

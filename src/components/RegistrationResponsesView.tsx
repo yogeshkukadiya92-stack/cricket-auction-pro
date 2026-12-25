@@ -3,7 +3,7 @@ import { createJsonPoller } from '../../shared/requestJson.js';
 import React, { useEffect, useState } from 'react';
 import { CustomFormField, Player } from '../types';
 
-type Summary = { tournament: { name: string; season: string; customFields: CustomFormField[] }; players: Player[]; total: number; matched: number; page: number; hasMore: boolean };
+type Summary = { tournament: { name: string; season: string; customFields: CustomFormField[] }; players: (Player & { hasAadhaar?: boolean })[]; total: number; matched: number; page: number; hasMore: boolean };
 const display = (value: unknown): string => value == null || value === '' ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : typeof value === 'object' ? JSON.stringify(value) : String(value);
 function Answer({ label, value }: { label: string; value: unknown }) {
   const isImage = typeof value === 'string' && (/^data:image\/(png|jpeg|webp|gif);base64,/.test(value) || /^\/api\/tournaments\/.+\/media\/custom\//.test(value));
@@ -62,6 +62,12 @@ export function RegistrationResponsesView({ tournamentId, embedded = false }: { 
               {Object.entries(player.stats || {}).map(([label, value]) => <Answer key={`stats-${label}`} label={`Stats: ${label.replace(/([A-Z])/g, ' $1')}`} value={value} />)}
             </dl>
             <div><h2 className="font-bold mb-3">Custom answers</h2><dl className="grid sm:grid-cols-2 gap-4">{[...new Set([...(data.tournament.customFields || []).map(f => f.id), ...Object.keys(player.customData || {})])].map(id => <Answer key={id} label={data.tournament.customFields?.find(f => f.id === id)?.label || id} value={player.customData?.[id]} />)}</dl>{!data.tournament.customFields?.length && !Object.keys(player.customData || {}).length && <p className="text-sm text-slate-400">No custom questions.</p>}</div>
+            {player.hasAadhaar && (
+              <a className="btn btn-ghost" target="_blank" rel="noopener noreferrer"
+                href={`/api/tournaments/${encodeURIComponent(player.tournamentId)}/registrations/${encodeURIComponent(player.id)}/aadhaar`}>
+                View Aadhaar photo
+              </a>
+            )}
             <div><h2 className="font-bold mb-3">Payment screenshot</h2>{player.paymentScreenshotUrl ? <img decoding="async" src={player.paymentScreenshotUrl} alt={`Payment screenshot for ${player.name}`} loading="lazy" className="max-h-96 max-w-full rounded-xl object-contain" /> : <p className="text-sm text-slate-400">No screenshot submitted.</p>}</div>
           </div>
         </details>)}</div>

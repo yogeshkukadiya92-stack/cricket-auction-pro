@@ -1,3 +1,4 @@
+import { DisplayMenu, useDisplay } from './DisplayMenu';
 import { Hint } from '../ui/kit';
 import { qrDataUrl } from '../utils/qr';
 import { notify } from '../ui/kit';
@@ -42,7 +43,7 @@ import {
 interface PublicRegistrationViewProps {
   tournament: Tournament;
   onBack: () => void;
-  onRegisterPlayer: (player: Player) => Promise<Player>;
+  onRegisterPlayer: (player: Player, aadhaarPhoto?: string) => Promise<Player>;
 }
 
 export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
@@ -50,13 +51,17 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   onBack,
   onRegisterPlayer,
 }) => {
+  const display = useDisplay();
+  const registrationRules = (tournament.registrationRules || '').split(/\r?\n/)
+    .map(line => line.trim().replace(/^[✔✓✅]\uFE0F?\s*/, '')).filter(Boolean);
+
   // Form State
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<PlayerRole>('ALL_ROUNDER');
-  const [battingStyle, setBattingStyle] = useState('Right Hand Opening Batsman');
-  const [bowlingStyle, setBowlingStyle] = useState('Right Arm Fast (Pace)');
+  const [role, setRole] = useState<PlayerRole | ''>('');
+  const [battingStyle, setBattingStyle] = useState('');
+  const [bowlingStyle, setBowlingStyle] = useState('');
   const [matches, setMatches] = useState(0);
   const [runs, setRuns] = useState(0);
   const [wickets, setWickets] = useState(0);
@@ -70,6 +75,10 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   const [customValues, setCustomValues] = useState<Record<string, any>>({});
 
   // Payment State
+  const [aadhaarPhoto, setAadhaarPhoto] = useState('');
+  const [readingAadhaar, setReadingAadhaar] = useState(false);
+  const [aadhaarError, setAadhaarError] = useState('');
+  const showAadhaar = tournament.aadhaarUpload === 'optional' || tournament.aadhaarUpload === 'required';
   const [paymentScreenshotUrl, setPaymentScreenshotUrl] = useState('');
   const [paymentUtr, setPaymentUtr] = useState('');
   const [copiedGpay, setCopiedGpay] = useState(false);
@@ -154,7 +163,15 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || readingAadhaar) return;
+    if (!role || !battingStyle || !bowlingStyle) {
+      setSubmitError('Choose your role, batting style and bowling style.');
+      return;
+    }
+    if (tournament.aadhaarUpload === 'required' && !aadhaarPhoto) {
+      setAadhaarError('Upload a masked Aadhaar photo to continue.');
+      return;
+    }
     if (duplicateMobile && duplicateMobile === normalizeMobile(mobile)) { setSubmitError(mobileNotice); return; }
     if (!fullName.trim() || !mobile.trim()) {
       notify('Enter your full name and mobile number.', 'warn');
@@ -200,7 +217,8 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
     setSubmitting(true);
     setSubmitError('');
     try {
-      const saved = await onRegisterPlayer(newPlayer);
+      const saved = await onRegisterPlayer(newPlayer, showAadhaar && aadhaarPhoto || undefined);
+      setAadhaarPhoto('');
       setRegisteredPlayer(saved);
       setSubmitted(true);
     } catch (error) {
@@ -211,7 +229,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   };
 
   // Preview Player object for the live 3D card
-  const previewPlayer: Player = {
+  const previewPlayer: Player | null = role ? {
     id: 'preview-id',
     name: fullName.trim() || 'Your Name (Player Name)',
     photoUrl,
@@ -228,12 +246,12 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
     },
     status: 'AVAILABLE',
     lotOrder: 99,
-  };
+  } : null;
 
   // If already submitted, show only the registration confirmation
   if (submitted && registeredPlayer) {
     return (
-      <div className="min-h-screen bg-obsidian-950 text-white flex flex-col items-center justify-center p-4 sm:p-6 stadium-beam">
+      <div data-auction-theme={display.theme} className="min-h-screen bg-obsidian-950 text-white flex flex-col items-center justify-center p-4 sm:p-6 stadium-beam">
         <div className="max-w-lg w-full rounded-3xl p-8 bg-gradient-to-b from-obsidian-850 via-obsidian-900 to-obsidian-950 border-2 border-emerald-500/80 shadow-glow-emerald text-center space-y-6">
           <button type="button" onClick={onBack} className="shrink-0 inline-flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm font-bold text-white hover:bg-white/10">
             <ArrowLeft className="w-4 h-4" /> Back
@@ -260,7 +278,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
   const deadlinePassed = hasRegistrationDeadlinePassed(tournament.registrationDeadline);
   if (tournament.registrationOpen === false || deadlinePassed) {
-    return <main className="min-h-screen bg-obsidian-950 text-white grid place-items-center p-4">
+    return <main data-auction-theme={display.theme} className="min-h-screen bg-obsidian-950 text-white grid place-items-center p-4">
       <div className="panel max-w-lg p-6 sm:p-8 text-center space-y-3">
         <Lock aria-hidden="true" className="w-8 h-8 mx-auto text-gold-400" />
         <h1 className="font-display text-3xl font-extrabold">Registration is closed</h1>
@@ -272,7 +290,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-obsidian-950 text-slate-100 flex flex-col justify-between selection:bg-gold-500 selection:text-black stadium-beam">
+    <div data-auction-theme={display.theme} className="min-h-screen bg-obsidian-950 text-slate-100 flex flex-col justify-between selection:bg-gold-500 selection:text-black stadium-beam">
       {/* Top Tournament Header Bar */}
       <header className="p-4 sm:p-6 border-b border-white/10 glass-panel">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
@@ -291,9 +309,12 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
               </p>
             </div>
           </div>
+          <div className="flex items-center gap-1 shrink-0">
+          <DisplayMenu display={display} />
           <button type="button" onClick={onBack} className="shrink-0 inline-flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-sm font-bold text-white hover:bg-white/10">
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
+          </div>
         </div>
       </header>
 
@@ -322,15 +343,24 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
             </div>
           </div>
 
-          {tournament.instructions && (
-            <p className="text-xs text-slate-300 leading-relaxed pt-1">
-              📌 <strong>Important Instructions:</strong> {tournament.instructions}
-              {tournament.upiId && (
-                <span className="block mt-1 font-mono text-gold-400">
-                  UPI ID for Entry Fee: <strong>{tournament.upiId}</strong>
-                </span>
-              )}
-            </p>
+          {tournament.instructions?.trim() && (
+            <p className="whitespace-pre-wrap break-words text-base leading-relaxed text-slate-100">{tournament.instructions}</p>
+          )}
+          {registrationRules.length > 0 && (
+            <section>
+              <h2 className="font-bold text-gold-400">Registration rules</h2>
+              <ul className="divide-y divide-white/10">
+                {registrationRules.map((rule, index) => (
+                  <li key={index} className="flex gap-3 py-3 text-base leading-relaxed text-slate-100">
+                    <Check aria-hidden="true" className="mt-1 w-5 h-5 shrink-0 text-emerald-400" />
+                    <span className="min-w-0 break-words">{rule}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {tournament.upiId && (
+            <p className="break-words text-sm font-mono text-gold-400">UPI ID for Entry Fee: <strong>{tournament.upiId}</strong></p>
           )}
         </div>
 
@@ -402,10 +432,10 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                   2. Your game
                 </span>
 
-                <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-2">
-                    Role
-                  </label>
+                <fieldset id="your-game" className="scroll-mt-6">
+                  <legend className="text-xs font-bold text-slate-300 block mb-2">
+                    Role *
+                  </legend>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {[
                       { r: 'BATSMAN' as PlayerRole, l: 'Batsman', i: Zap },
@@ -416,35 +446,34 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                       const Icon = item.i;
                       const isSel = role === item.r;
                       return (
-                        <button
-                          key={item.r}
-                          type="button"
-                          onClick={() => setRole(item.r)}
-                          aria-pressed={isSel}
-                          className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
+                        <label key={item.r}
+                          className={`cursor-pointer focus-within:ring-2 focus-within:ring-gold-500 p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
                             isSel
                               ? 'border-gold-400 bg-gold-500/20 text-gold-300 shadow-glow-gold font-black'
                               : 'border-white/10 bg-white/[0.02] text-slate-400 hover:text-white'
                           }`}
                         >
+                          <input type="radio" name="registration-role" required className="sr-only"
+                            value={item.r} checked={isSel} onChange={() => setRole(item.r)} />
                           <Icon className="w-4 h-4" />
                           <span className="text-xs">{item.l}</span>
-                        </button>
+                        </label>
                       );
                     })}
                   </div>
-                </div>
+                </fieldset>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="registration-batting" className="text-xs font-bold text-slate-300 block mb-1">
-                      Batting Style
+                      Batting Style *
                     </label>
-                    <select id="registration-batting"
+                    <select required id="registration-batting"
                       value={battingStyle}
                       onChange={(e) => setBattingStyle(e.target.value)}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:border-gold-400 focus:outline-none"
                     >
+                      <option value="" disabled>Choose batting style</option>
                       <option value="Right Hand Opening Batsman">Right Hand Opening</option>
                       <option value="Right Hand Middle Order">Right Hand Middle Order</option>
                       <option value="Right Hand Explosive Finisher">Right Hand Finisher</option>
@@ -455,13 +484,14 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
                   <div>
                     <label htmlFor="registration-bowling" className="text-xs font-bold text-slate-300 block mb-1">
-                      Bowling Style
+                      Bowling Style *
                     </label>
-                    <select id="registration-bowling"
+                    <select required id="registration-bowling"
                       value={bowlingStyle}
                       onChange={(e) => setBowlingStyle(e.target.value)}
                       className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:border-gold-400 focus:outline-none"
                     >
+                      <option value="" disabled>Choose bowling style</option>
                       <option value="Right Arm Fast (Pace)">Right Arm Fast</option>
                       <option value="Right Arm Medium Swing">Right Arm Medium</option>
                       <option value="Right Arm Leg Spin">Right Arm Leg Spin</option>
@@ -539,6 +569,48 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              {showAadhaar && (
+                <section id="aadhaar-upload" className="space-y-3 pt-4 border-t border-white/10">
+                  <label htmlFor="aadhaar-photo" className="block text-sm font-bold text-gold-400">
+                    Masked Aadhaar card photo ({tournament.aadhaarUpload})
+                  </label>
+                  <p className="text-sm text-slate-300" id="aadhaar-help">
+                    Upload a masked copy with the first 8 digits hidden. The organizer and admins can view this for identity verification.
+                  </p>
+                  <input id="aadhaar-photo" type="file" accept="image/jpeg,image/png,image/webp"
+                    aria-describedby="aadhaar-help" disabled={submitting || readingAadhaar}
+                    required={tournament.aadhaarUpload === 'required' && !aadhaarPhoto}
+                    className="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:font-bold file:bg-gold-500 file:text-black"
+                    onChange={event => {
+                      const input = event.currentTarget;
+                      const file = input.files?.[0];
+                      if (!file) return;
+                      setAadhaarPhoto('');
+                      setAadhaarError('');
+                      const fail = () => {
+                        input.value = '';
+                        setReadingAadhaar(false);
+                        setAadhaarError('Choose a valid JPG, PNG or WebP photo up to 10 MB.');
+                      };
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10485760) return fail();
+                      setReadingAadhaar(true);
+                      processUploadedImage(file, 1600, url => {
+                        setAadhaarPhoto(url);
+                        setReadingAadhaar(false);
+                      }, fail);
+                    }} />
+                  {readingAadhaar && <p role="status">Preparing photo…</p>}
+                  {aadhaarError && <p role="alert" className="text-red-300">{aadhaarError}</p>}
+                  {aadhaarPhoto && <>
+                    <img src={aadhaarPhoto} className="max-h-44 rounded-xl" alt="Aadhaar upload preview" />
+                    <button type="button" disabled={submitting} className="btn btn-ghost" onClick={() => {
+                      setAadhaarPhoto('');
+                      (document.getElementById('aadhaar-photo') as HTMLInputElement).value = '';
+                    }}>Remove Aadhaar photo</button>
+                  </>}
+                </section>
+              )}
 
               {/* Step 4: Dynamically Generated Custom Questions! */}
               {customFields.length > 0 && (
@@ -901,7 +973,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                 {!isUploadedImage(photoUrl) && <p role="status" className="text-xs text-amber-300">Add your photo to submit.</p>}
                 <button
                   type="submit"
-                  disabled={submitting || !!duplicateMobile || !isUploadedImage(photoUrl) || (paymentRequired && !paymentScreenshotUrl)}
+                  disabled={submitting || readingAadhaar || !!duplicateMobile || !isUploadedImage(photoUrl) || (paymentRequired && !paymentScreenshotUrl)}
                   className={`w-full py-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all ${
                     paymentRequired && !paymentScreenshotUrl
                       ? 'bg-white/10 text-slate-500 cursor-not-allowed border border-white/10 opacity-70'
@@ -938,7 +1010,9 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
             </div>
 
             <div className="flex justify-center">
-              <PlayerCard3D player={previewPlayer} isBigStage={false} />
+              {previewPlayer ? <PlayerCard3D player={previewPlayer} isBigStage={false} /> : (
+                <p className="text-sm text-slate-300">Choose your role to preview your card.</p>
+              )}
             </div>
           </div>
         </div>

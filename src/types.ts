@@ -147,6 +147,8 @@ export interface Tournament {
   registrationFee?: number;
   registrationDeadline?: string;
   instructions?: string;
+  registrationRules?: string;
+  aadhaarUpload?: 'off' | 'optional' | 'required';
   upiId?: string;
   gpayNumber?: string;
   gpayName?: string;

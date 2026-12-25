@@ -7,23 +7,7 @@ import { Tournament, User, ViewMode } from '../types';
 import { sounds } from '../soundEffects';
 import { TeamLogo } from './TeamLogo';
 
-const themes = [
-  { id: 'dark', label: 'Dark' },
-  { id: 'chalk', label: 'Chalk Light' },
-  { id: 'sky', label: 'Sky Light' },
-  { id: 'sand', label: 'Sand Light' },
-] as const;
-type Theme = typeof themes[number]['id'];
-const themePreferenceKey = 'auction-pro-theme';
-
-function getThemePreference(): Theme {
-  try {
-    const saved = localStorage.getItem(themePreferenceKey);
-    return themes.find(theme => theme.id === saved)?.id ?? 'dark';
-  } catch {
-    return 'dark';
-  }
-}
+import { DisplayMenu, useDisplay, usePopover } from './DisplayMenu';
 
 interface NavItem { mode: ViewMode; label: string; icon: React.ElementType; external?: boolean }
 interface NavGroup { label?: string; items: NavItem[] }
@@ -64,23 +48,9 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-function usePopover() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const click = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', click);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', click); document.removeEventListener('keydown', key); };
-  }, [open]);
-  return { open, setOpen, ref };
-}
-
 export function AppShell({ mode, deskPresentation, onSelect, tournament, tournaments, user, onSelectTournament, onCreateTournament, onOpenBackup, onOpenWheel, onLogout, children }: AppShellProps) {
   const hasTournament = !!tournament.id;
-  const [theme, setTheme] = useState(getThemePreference);
+  const display = useDisplay();
   const [sound, setSound] = useState(sounds.enabled);
   const [sheet, setSheet] = useState(false);
   const sheetRef = useRef<HTMLDialogElement>(null);
@@ -98,11 +68,6 @@ export function AppShell({ mode, deskPresentation, onSelect, tournament, tournam
   const account = usePopover();
 
   const go = (next: ViewMode) => { sounds.playTick(); setSheet(false); onSelect(next); window.scrollTo({ top: 0 }); };
-  const changeTheme = (selected: Theme) => {
-    setTheme(selected);
-    try { localStorage.setItem(themePreferenceKey, selected); }
-    catch { /* The selected theme still applies for this session. */ }
-  };
   const toggleSound = () => { sounds.enabled = !sound; setSound(!sound); };
   const fullscreen = () => {
     const change = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
@@ -117,8 +82,8 @@ export function AppShell({ mode, deskPresentation, onSelect, tournament, tournam
     </p>
     <label className="block px-3 py-2 text-xs font-bold text-slate-300">
       Theme
-      <select className="field mt-1" value={theme} onChange={event => changeTheme(event.target.value as Theme)}>
-        {themes.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+      <select className="field mt-1" value={display.theme} onChange={event => display.changeTheme(event.target.value)}>
+        {display.themes.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
     </label>
     <MenuRow icon={UserRound} label="My profile" onClick={() => { account.setOpen(false); go('ORGANIZER_PROFILE'); }} />
@@ -128,7 +93,7 @@ export function AppShell({ mode, deskPresentation, onSelect, tournament, tournam
     <MenuRow icon={LogOut} label="Sign out" danger onClick={() => { account.setOpen(false); onLogout(); }} />
   </>;
 
-  return <div data-auction-theme={theme} className={`min-h-screen bg-obsidian-950 text-slate-100 ${mode === 'STAGE' || deskPresentation ? 'stage-mode' : ''}`}>
+  return <div data-auction-theme={display.theme} className={`min-h-screen bg-obsidian-950 text-slate-100 ${mode === 'STAGE' || deskPresentation ? 'stage-mode' : ''}`}>
     {/* Desktop rail */}
     <aside className={`app-rail hidden md:flex fixed inset-y-0 left-0 z-40 flex-col border-r border-white/10 bg-obsidian-900 ${compactRail ? 'w-16' : 'w-16 xl:w-56'}`}>
       <button onClick={() => go(hasTournament ? 'TOURNAMENT_OVERVIEW' : 'TOURNAMENTS')} className="h-16 shrink-0 flex items-center gap-2.5 px-4 border-b border-white/10 text-left" aria-label="Go to home">
@@ -148,7 +113,7 @@ export function AppShell({ mode, deskPresentation, onSelect, tournament, tournam
       {/* Top bar */}
       <header className="app-top sticky top-0 z-30 h-16 flex items-center justify-between gap-2 border-b border-white/10 bg-obsidian-950/90 backdrop-blur-lg px-3 sm:px-5">
         <div ref={switcher.ref} className="relative min-w-0">
-          <button onClick={() => switcher.setOpen(!switcher.open)} aria-expanded={switcher.open} className="flex items-center gap-2.5 min-w-0 rounded-xl px-2 py-1.5 hover:bg-white/5 transition-colors">
+          <button onClick={() => switcher.setOpen(!switcher.open)} aria-expanded={switcher.open} className="flex items-center gap-2.5 min-w-0 max-w-full rounded-xl px-2 py-1.5 hover:bg-white/5 transition-colors">
             <span className="w-9 h-9 shrink-0 rounded-lg bg-obsidian-800 border border-white/10 grid place-items-center overflow-hidden"><TeamLogo logo={tournament.logoUrl || '🏆'} name={tournament.name} className="w-full h-full text-lg" /></span>
             <span className="min-w-0 text-left">
               <span className="block text-sm font-extrabold text-white truncate max-w-[42vw] sm:max-w-xs">{hasTournament ? tournament.name : 'No tournament yet'}</span>
@@ -170,6 +135,7 @@ export function AppShell({ mode, deskPresentation, onSelect, tournament, tournam
 
         <div className="flex items-center gap-1 shrink-0">
           <button onClick={onOpenWheel} disabled={!hasTournament} className="btn-icon hidden sm:grid" aria-label="Fortune wheel" title="Fortune wheel"><Sparkles className="w-5 h-5" /></button>
+          <DisplayMenu display={display} />
           <button onClick={toggleSound} className="btn-icon" aria-label={sound ? 'Mute sound' : 'Turn sound on'} title={sound ? 'Mute sound' : 'Turn sound on'}>{sound ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-slate-500" />}</button>
           <button onClick={fullscreen} className="btn-icon hidden sm:grid" aria-label="Full screen" title="Full screen"><Maximize2 className="w-5 h-5" /></button>
           <div ref={account.ref} className="relative ml-1">
