@@ -21,6 +21,7 @@ test('PostgreSQL: large roster payloads, concurrent bids, settlement, pagination
   t.after(async()=>{await pool.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();});
   await pool.query(`CREATE TABLE tournaments(id text PRIMARY KEY,organizer_id text,data jsonb NOT NULL);
     CREATE TABLE players(tournament_id text,id text,data jsonb NOT NULL,PRIMARY KEY(tournament_id,id));
+    CREATE TABLE registration_aadhaar(tournament_id text,player_id text,photo bytea);
     CREATE TABLE teams(tournament_id text,id text,data jsonb NOT NULL,PRIMARY KEY(tournament_id,id));
     CREATE TABLE tournament_live_state(tournament_id text PRIMARY KEY,data jsonb NOT NULL);
     CREATE TABLE sold_whatsapp_outbox(event_id uuid PRIMARY KEY,tournament_id text,player_id text,payload jsonb,status text DEFAULT 'pending',

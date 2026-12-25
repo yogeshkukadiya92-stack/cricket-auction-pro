@@ -1,3 +1,4 @@
+import { committeeSchema, registerCommitteeRoutes } from './committeeRoutes.js';
 import {sendLotAlerts} from './mobilePlayer.js';
 import { registerLiveFeed } from "./liveFeed.js";
 import { registrationPayment } from '../shared/registrationPayment.js';
@@ -75,6 +76,7 @@ async function migrate() {
       data jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS tournaments_organizer_idx ON tournaments(organizer_id);
+    ${committeeSchema}
     CREATE TABLE IF NOT EXISTS teams (
       tournament_id text NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
       id text NOT NULL, data jsonb NOT NULL, PRIMARY KEY(tournament_id,id)
@@ -493,6 +495,7 @@ app.get('/api/public/tournaments/:id', async (req, res) => {
   res.json({ success: true, tournament });
 });
 registerPublicDirectoryRoutes(app, { pool });
+registerCommitteeRoutes(app, { pool, requireUser, owns, limit });
 registerRegistrationRoutes(app, { pool, requireUser, owns });
 
 registerRegistrationIdentityRoutes(app, { pool, limit });

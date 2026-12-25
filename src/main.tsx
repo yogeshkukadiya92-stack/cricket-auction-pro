@@ -11,6 +11,7 @@ const tournamentId = params.get('tournamentId');
 const playerPortal = ['player', 'user'].includes(params.get('portal') || '');
 const publicDirectory = params.get('mode') === 'registrations' && tournamentId && !playerPortal;
 const App = lazyWithRecovery(() => import('./App'));
+const Committee = lazyWithRecovery(() => import('./components/CommitteeView'));
 const Directory = lazyWithRecovery(() => import('./components/RegistrationSummaryView').then(module => ({
   default: module.RegistrationSummaryPage,
 })));
@@ -27,7 +28,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <div className="ring" aria-hidden="true" />
         <div className="brand">Auction <span>Pro</span></div>
       </div>}>
-        {publicDirectory ? <Directory initialRequest={initialRequest} /> : <App />}
+        {params.get('mode') === 'committee' ? <Committee /> : publicDirectory ? <Directory initialRequest={initialRequest} /> : <App />}
       </React.Suspense>
     </AppErrorBoundary>
   </React.StrictMode>,

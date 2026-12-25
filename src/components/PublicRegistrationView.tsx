@@ -587,7 +587,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                     Masked Aadhaar card photo ({tournament.aadhaarUpload})
                   </label>
                   <p className="text-sm text-slate-300" id="aadhaar-help">
-                    Upload a masked copy with the first 8 digits hidden. The organizer and admins can view this for identity verification.
+                    Upload a masked copy with the first 8 digits hidden. The organizer, admins and authorized committee members may view this for identity verification.
                   </p>
                   <input id="aadhaar-photo" type="file" accept="image/jpeg,image/png,image/webp"
                     aria-describedby="aadhaar-help" disabled={submitting || readingAadhaar}
@@ -971,6 +971,9 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
 
               {/* Submit Button */}
               <div className="pt-4 border-t border-white/10 space-y-3">
+                <p className="text-xs leading-relaxed text-slate-300">
+                  The organizer may share your registration details and uploads with authorized tournament committee members for verification.
+                </p>
                 {submitError && <p role="alert" className="text-sm text-rose-400">{submitError}</p>}
                 {paymentRequired && !paymentScreenshotUrl && (
                   <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2.5 text-xs text-amber-300">
