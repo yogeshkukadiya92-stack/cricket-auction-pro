@@ -53,6 +53,7 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
   );
   const [instructions, setInstructions] = useState(tournament.instructions ?? '');
   const [registrationRules, setRegistrationRules] = useState(tournament.registrationRules ?? '');
+  const [showRegistrationStats, setShowRegistrationStats] = useState(tournament.showRegistrationStats !== false);
   const [aadhaarUpload, setAadhaarUpload] = useState(tournament.aadhaarUpload ?? 'off');
   const [upiId, setUpiId] = useState(tournament.upiId || '');
   const [gpayNumber, setGpayNumber] = useState(tournament.gpayNumber || '');
@@ -145,6 +146,7 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
       registrationDeadline: deadline,
       instructions: instructions.trim(),
       registrationRules: registrationRules.trim(),
+      showRegistrationStats,
       aadhaarUpload,
       upiId,
       gpayNumber,
@@ -205,6 +207,11 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
           <textarea rows={5} value={registrationRules} onChange={e => setRegistrationRules(e.target.value)}
             placeholder={'Upload a recent photo.\nBring your player ID.'}
             className="field mt-2 py-2 resize-y font-normal leading-relaxed" />
+        </label>
+        <label className="block text-sm font-bold text-white">
+          <input type="checkbox" className="mr-2 accent-gold-400" checked={showRegistrationStats}
+            onChange={e => setShowRegistrationStats(e.target.checked)} />
+          Show matches, total runs, wickets and strike rate on the registration form
         </label>
         <label className="block text-sm font-bold text-white">
           Masked Aadhaar card photo

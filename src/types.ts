@@ -49,6 +49,7 @@ export interface Player {
   name: string;
   photoUrl: string;
   mobile?: string;
+  age?: number;
   email?: string;
   city?: string;
   role: PlayerRole;
@@ -148,6 +149,7 @@ export interface Tournament {
   registrationDeadline?: string;
   instructions?: string;
   registrationRules?: string;
+  showRegistrationStats?: boolean;
   aadhaarUpload?: 'off' | 'optional' | 'required';
   upiId?: string;
   gpayNumber?: string;

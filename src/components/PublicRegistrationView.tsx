@@ -58,6 +58,8 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
   // Form State
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
+  const [age, setAge] = useState('');
+  const showStats = tournament.showRegistrationStats !== false;
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<PlayerRole | ''>('');
   const [battingStyle, setBattingStyle] = useState('');
@@ -190,6 +192,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
       tournamentId: tournament.id,
       name: fullName.trim(),
       mobile: normalizeMobile(mobile),
+      age: Number(age),
       email: email.trim(),
       photoUrl,
       role,
@@ -197,12 +200,12 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
       basePrice: Number(basePrice),
       battingStyle,
       bowlingStyle,
-      stats: {
+      stats: showStats ? {
         matches: Number(matches),
         runs: Number(runs),
         wickets: Number(wickets),
         strikeRate: Number(strikeRate),
-      },
+      } : { matches: 0, runs: 0, wickets: 0, strikeRate: 0 },
       status: 'AVAILABLE',
       approvalStatus: 'APPROVED',
       registeredAt: new Date().toISOString(),
@@ -413,6 +416,15 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                 </div>
 
                 <div>
+                  <label htmlFor="registration-age" className="text-xs font-bold text-slate-300 block mb-1">
+                    Age (years) <span className="text-red-400">*</span>
+                  </label>
+                  <input id="registration-age" type="number" inputMode="numeric" required min={1} max={120} step={1}
+                    value={age} onChange={e => setAge(e.target.value)}
+                    className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:border-gold-400 focus:outline-none" />
+                </div>
+
+                <div>
                   <label htmlFor="registration-email" className="text-xs font-bold text-slate-300 block mb-1">
                     Email (optional)
                   </label>
@@ -503,8 +515,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                   </div>
                 </div>
 
-                {/* Stats */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+                {showStats && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
                   <div>
                     <label htmlFor="registration-matches" className="caption text-[11px] font-bold text-slate-400 block mb-1">Matches</label>
                     <input id="registration-matches"
@@ -542,7 +553,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                       className="w-full bg-obsidian-950 border border-white/10 rounded-lg p-1.5 text-xs text-white"
                     />
                   </div>
-                </div>
+                </div>}
               </div>
 
               {/* Step 3: Photo Upload */}
@@ -1010,7 +1021,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
             </div>
 
             <div className="flex justify-center">
-              {previewPlayer ? <PlayerCard3D player={previewPlayer} isBigStage={false} /> : (
+              {previewPlayer ? <PlayerCard3D player={previewPlayer} showStats={showStats} isBigStage={false} /> : (
                 <p className="text-sm text-slate-300">Choose your role to preview your card.</p>
               )}
             </div>

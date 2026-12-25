@@ -5,10 +5,11 @@ import { Shield, Sparkles, Award, Zap } from 'lucide-react';
 interface PlayerCard3DProps {
   player: Player;
   isBigStage?: boolean;
+  showStats?: boolean;
   showUnsold?: boolean;
 }
 
-export const PlayerCard3D: React.FC<PlayerCard3DProps> = ({ player, isBigStage = false, showUnsold = false }) => {
+export const PlayerCard3D: React.FC<PlayerCard3DProps> = ({ player, showStats = true, isBigStage = false, showUnsold = false }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const [rotateX, setRotateX] = useState(0);
   const [rotateY, setRotateY] = useState(0);
@@ -147,7 +148,7 @@ export const PlayerCard3D: React.FC<PlayerCard3DProps> = ({ player, isBigStage =
             </div>
 
             {/* Quick Stats Pill Grid */}
-            <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-white/10">
+            {showStats && <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-white/10">
               <div className="text-center p-1 rounded-xl bg-white/[0.04] border border-white/5">
                 <span className="block caption text-[11px] font-bold text-slate-400">Matches</span>
                 <span className="text-xs sm:text-sm font-black text-white">{player.stats.matches}</span>
@@ -168,7 +169,7 @@ export const PlayerCard3D: React.FC<PlayerCard3DProps> = ({ player, isBigStage =
                   {player.stats.strikeRate || player.stats.economy || '-'}
                 </span>
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       </div>

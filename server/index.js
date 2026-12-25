@@ -507,6 +507,8 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
   if (player.name.trim().length > 100 || !/^\+?[\d\s()-]{7,20}$/.test(player.mobile.trim())) return bad(res, 400, 'Enter a valid name and mobile number');
   if (!['BATSMAN', 'BOWLER', 'ALL_ROUNDER', 'WICKET_KEEPER'].includes(player.role)) return bad(res, 400, 'Invalid player role');
   if ([player.battingStyle, player.bowlingStyle].some(style => typeof style !== 'string' || !style.trim())) return bad(res, 400, 'Choose your batting and bowling styles');
+  if (!Number.isInteger(player.age) || player.age < 1 || player.age > 120) return bad(res, 400, 'Enter your age in whole years from 1 to 120');
+  if (tournament.showRegistrationStats === false) player.stats = { matches: 0, runs: 0, wickets: 0, strikeRate: 0 };
   if (!object(player.stats) || ['matches','runs','wickets','strikeRate'].some(key => !Number.isFinite(player.stats[key]) || player.stats[key] < 0)) return bad(res, 400, 'Enter valid non-negative player statistics');
   if (!safeImage(player.photoUrl) || !safeImage(player.paymentScreenshotUrl)) return bad(res, 400, 'Invalid photo or payment receipt');
   if (!isUploadedImage(player.photoUrl)) return bad(res, 400, 'Player photo upload is required');
