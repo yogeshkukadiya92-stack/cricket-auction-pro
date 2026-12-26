@@ -53,6 +53,7 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
   );
   const [instructions, setInstructions] = useState(tournament.instructions ?? '');
   const [registrationRules, setRegistrationRules] = useState(tournament.registrationRules ?? '');
+  const [showRegistrationEmail, setShowRegistrationEmail] = useState(tournament.showRegistrationEmail === true);
   const [showRegistrationStats, setShowRegistrationStats] = useState(tournament.showRegistrationStats !== false);
   const [aadhaarUpload, setAadhaarUpload] = useState(tournament.aadhaarUpload ?? 'off');
   const [upiId, setUpiId] = useState(tournament.upiId || '');
@@ -146,6 +147,7 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
       registrationDeadline: deadline,
       instructions: instructions.trim(),
       registrationRules: registrationRules.trim(),
+      showRegistrationEmail,
       showRegistrationStats,
       aadhaarUpload,
       upiId,
@@ -212,6 +214,11 @@ export const RegistrationFormBuilder: React.FC<RegistrationFormBuilderProps> = (
           <input type="checkbox" className="mr-2 accent-gold-400" checked={showRegistrationStats}
             onChange={e => setShowRegistrationStats(e.target.checked)} />
           Show matches, total runs, wickets and strike rate on the registration form
+        </label>
+        <label className="block text-sm font-bold text-white">
+          <input type="checkbox" className="mr-2 accent-gold-400" checked={showRegistrationEmail}
+            onChange={e => setShowRegistrationEmail(e.target.checked)} />
+          Show optional email field on the registration form
         </label>
         <label className="block text-sm font-bold text-white">
           Masked Aadhaar card photo

@@ -193,7 +193,7 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
       name: fullName.trim(),
       mobile: normalizeMobile(mobile),
       age: Number(age),
-      email: email.trim(),
+      ...(tournament.showRegistrationEmail === true && { email: email.trim() }),
       photoUrl,
       role,
       category: 'SET_A',
@@ -424,18 +424,20 @@ export const PublicRegistrationView: React.FC<PublicRegistrationViewProps> = ({
                     className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:border-gold-400 focus:outline-none" />
                 </div>
 
-                <div>
-                  <label htmlFor="registration-email" className="text-xs font-bold text-slate-300 block mb-1">
-                    Email (optional)
-                  </label>
-                  <input id="registration-email"
-                    type="email" autoComplete="email"
-                    placeholder="player@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:border-gold-400 focus:outline-none"
-                  />
-                </div>
+                {tournament.showRegistrationEmail === true && (
+                  <div>
+                    <label htmlFor="registration-email" className="text-xs font-bold text-slate-300 block mb-1">
+                      Email (optional)
+                    </label>
+                    <input id="registration-email"
+                      type="email" autoComplete="email"
+                      placeholder="player@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full bg-obsidian-950 border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:border-gold-400 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Step 2: Cricket Credentials */}

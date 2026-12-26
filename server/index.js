@@ -525,6 +525,7 @@ app.post('/api/public/tournaments/:id/register', limit, async (req, res) => {
   const aadhaar = await prepareAadhaar(tournament.aadhaarUpload, req.body.aadhaarPhoto);
   if (aadhaar.error) return bad(res, 400, aadhaar.error);
   const { soldToTeamId, soldPrice, aadhaarPhoto, ...safePlayer } = player;
+  if (tournament.showRegistrationEmail !== true) delete safePlayer.email;
   const payment = registrationPayment(tournament);
   if (!payment.enabled) { safePlayer.paymentScreenshotUrl = ''; safePlayer.paymentUtr = ''; }
   const compressedPlayer = await compressRecordImages(safePlayer, ['photoUrl', 'paymentScreenshotUrl']);

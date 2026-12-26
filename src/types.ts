@@ -149,6 +149,7 @@ export interface Tournament {
   registrationDeadline?: string;
   instructions?: string;
   registrationRules?: string;
+  showRegistrationEmail?: boolean;
   showRegistrationStats?: boolean;
   aadhaarUpload?: 'off' | 'optional' | 'required';
   upiId?: string;
